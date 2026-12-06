@@ -1,0 +1,1526 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#c8102e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Lugdunum · la conquête de Lyon</title>
+<script>
+/* ================== À REMPLIR ==================
+   Colle ici la configuration de ton projet Firebase :
+   console.firebase.google.com → ton projet → roue crantée « Paramètres du projet » → « Vos applications ».
+   Tant que apiKey est vide, le jeu tourne en MODE ESSAI : la partie n'est partagée
+   qu'entre les onglets de ce navigateur (pratique pour tester, pas pour jouer à plusieurs). */
+window.LUGDUNUM = {
+  firebase: {
+    apiKey: "AIzaSyDon5OScpcOfCYvz72sALIPyuUsEKYLrOE",
+    authDomain: "test1lyon.firebaseapp.com",
+    databaseURL: "https://test1lyon-default-rtdb.europe-west1.firebasedatabase.app",
+    projectId: "test1lyon",
+    storageBucket: "test1lyon.firebasestorage.app",
+    messagingSenderId: "200563309879",
+    appId: "1:200563309879:web:48ab798896f6d92677aeb2"
+  },
+  partie: "lyon"   // change ce nom pour lancer une autre partie séparée (lettres, chiffres, tirets)
+};
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 3h24v13c0 7-6 11-12 13C10 27 4 23 4 16z' fill='%23c8102e'/%3E%3Cpath d='M9 6c3 6 5 11 7 19M23 6c-2 6-4 11-7 19' stroke='%23fff' stroke-width='2.4' fill='none'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=Cinzel:wght@700&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+/* VOICE  : jeu de rue nerveux, lisible en plein soleil sur un téléphone
+   IDEA   : carte d'état-major de Lyon, chaque quartier repeint aux couleurs de l'équipe qui le tient
+   PICTURE: la carte en direct, plein cadre ; les zones disputées « marchent » en pointillés
+   COLOUR+TYPE : rouge de Lyon + encre ; Cinzel (capitales romaines de Lugdunum) + Archivo
+   LAYOUT : bandeau, scores, carte, tiroir d'action en bas (à droite sur grand écran) */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#121418);--ink:light-dark(#15171c,#eef0f3);--mut:light-dark(#5c636e,#9ba3ad);
+  --line:light-dark(#e2e4e8,#2b2f37);--card:light-dark(#f3f4f6,#1b1e24);--red:light-dark(#c8102e,#ff4a5f);
+  --band:light-dark(#c8102e,#8f0c21);--good:light-dark(#127a3f,#3ccf7a);--halo:light-dark(#ffffff,#121418)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif;overflow:hidden;
+  display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;height:100dvh;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;gap:12px;background:var(--band);color:#fff;padding:calc(8px + env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 8px max(14px,env(safe-area-inset-left))}
+.mark{font:700 21px/1 Cinzel,serif;letter-spacing:.06em}
+.brand{display:flex;flex-direction:column;gap:2px;flex:1}
+.brand small{font-size:13px;opacity:.85}
+.gstat{font-weight:800;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.live{display:flex;align-items:center;gap:6px;border:0;background:rgb(255 255 255/.16);color:#fff;border-radius:99px;padding:6px 11px;font-size:13px;white-space:nowrap;min-height:34px}
+.live i{width:8px;height:8px;border-radius:50%;background:#7CFFA8;animation:beat 2s infinite}
+.live.err i{background:#ffd34d;animation:none}
+.live.trial i{background:#fff;animation:none}
+@keyframes beat{0%{box-shadow:0 0 0 0 rgb(124 255 168/.7)}70%{box-shadow:0 0 0 8px rgb(124 255 168/0)}}
+.scores{display:flex;gap:8px;overflow-x:auto;padding:8px max(12px,env(safe-area-inset-left));border-bottom:1px solid var(--line);scrollbar-width:none}
+.chip{flex:none;display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:6px 10px;min-height:40px}
+.chip i{width:12px;height:12px;border-radius:3px;background:var(--c)}
+.chip b{font-size:14px}
+.chip span{font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
+.chip.me{border-color:var(--c);box-shadow:inset 0 0 0 1px var(--c)}
+</style>
+<header class="top">
+  <div class="brand"><span class="mark">Lugdunum</span><small id="gname">La conquête de Lyon</small></div>
+  <span class="gstat" id="gstat"></span>
+  <span class="live" id="live"><i></i><span id="liveTxt">Connexion…</span></span>
+</header>
+<div class="scores" id="scores" aria-label="Scores des équipes"></div>
+
+<style>
+.stage{position:relative;min-height:0}
+#map{position:absolute;inset:0;background:light-dark(#e9e6df,#1a1d22)}
+#map .leaflet-tooltip.zlab{display:none;background:none;border:0;box-shadow:none;padding:0;color:var(--ink);font:600 11px/1.1 Archivo,sans-serif;text-align:center;
+  text-shadow:0 0 3px var(--halo),0 0 3px var(--halo),0 0 6px var(--halo);white-space:nowrap}
+#map.show-labels .leaflet-tooltip.zlab{display:block}
+#map .leaflet-tooltip.zlab.hot{display:block;color:var(--red);font-weight:800}
+.z-defi{stroke-dasharray:9 7;animation:march .9s linear infinite}
+@keyframes march{to{stroke-dashoffset:-16}}
+.mate{width:26px;height:26px;border-radius:50%;background:var(--c);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 10px/1 Archivo,sans-serif;box-shadow:0 1px 4px rgb(0 0 0/.35)}
+.bal{position:relative;width:28px;height:28px;display:grid;place-items:center}
+.bal::before{content:"";position:absolute;inset:4px;transform:rotate(45deg);background:var(--c);border:2px solid #fff;box-shadow:0 2px 6px rgb(0 0 0/.4);animation:bob 1.6s ease-in-out infinite}
+.bal span{position:relative;color:#fff;font:800 12px/1 Archivo,sans-serif}
+.bal.ok::before{background:#9aa0a8;animation:none}
+@keyframes bob{50%{transform:rotate(45deg) scale(1.15)}}
+.gps{position:absolute;left:10px;top:10px;z-index:500;background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:6px 12px;font-size:13px;font-weight:600;box-shadow:0 2px 8px rgb(0 0 0/.15);max-width:calc(100% - 80px)}
+.gps.bad{color:var(--red)}
+.fab{position:absolute;right:10px;bottom:12px;z-index:500;width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--ink);box-shadow:0 2px 8px rgb(0 0 0/.2);display:grid;place-items:center}
+.alert{position:absolute;left:10px;right:66px;bottom:12px;z-index:500;background:var(--red);color:#fff;border:0;border-radius:12px;padding:10px 14px;font-weight:600;text-align:left;box-shadow:0 4px 14px rgb(0 0 0/.25)}
+.alert b{font-variant-numeric:tabular-nums}
+svg.fallback{width:100%;height:100%;display:block}
+svg.fallback text{font:600 9px Archivo,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--halo);stroke-width:3px;text-anchor:middle;pointer-events:none}
+.fbnote{position:absolute;right:10px;top:10px;z-index:400;font-size:12px;color:var(--mut);background:var(--bg);padding:4px 8px;border-radius:6px}
+</style>
+<main class="stage">
+  <div id="map" role="application" aria-label="Carte des zones de Lyon"></div>
+  <div class="gps" id="gps" hidden></div>
+  <button class="alert" id="alert" type="button" hidden></button>
+  <button class="fab" id="recenter" type="button" aria-label="Me recentrer">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+  </button>
+</main>
+
+<style>
+.sheet{border-top:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;max-height:50dvh;padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -6px 18px rgb(0 0 0/.08)}
+.tabs{display:flex;border-bottom:1px solid var(--line);flex:none}
+.tabs button{flex:1;border:0;background:none;padding:12px 4px;font-weight:600;font-size:15px;color:var(--mut);border-bottom:3px solid transparent;min-height:46px}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--red)}
+.pane{overflow-y:auto;padding:14px max(16px,env(safe-area-inset-left)) 18px;overscroll-behavior:contain}
+.sheet.mini .pane{display:none}
+@media (min-width:900px){
+  body{grid-template-columns:minmax(0,1fr) 410px;grid-template-rows:auto auto minmax(0,1fr)}
+  .top,.scores{grid-column:1/-1}
+  .sheet{grid-row:3;grid-column:2;max-height:none;border-top:0;border-left:1px solid var(--line);box-shadow:none}
+  .stage{grid-row:3;grid-column:1}
+}
+h2{font:700 25px/1.1 Cinzel,serif;margin:0;letter-spacing:.02em;text-wrap:balance}
+h3{font-size:16px;margin:18px 0 8px}
+.zhead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.meta{color:var(--mut);font-size:14px;margin-top:5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pips{display:inline-flex;gap:3px}.pips i{width:9px;height:9px;border-radius:2px;background:var(--line)}.pips i.on{background:var(--red)}
+.own{flex:none;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;border-radius:99px;padding:5px 10px;background:var(--card);white-space:nowrap}
+.own i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.note{background:var(--card);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:15px}
+.note.warn{background:light-dark(#fff1f2,#2a1418);color:light-dark(#9f1239,#ffb3bf)}
+.act{width:100%;margin-top:14px;border:0;border-radius:12px;background:var(--red);color:#fff;font-weight:800;font-size:17px;padding:14px;min-height:54px}
+.act small{display:block;font-weight:400;font-size:13px;opacity:.9;margin-top:2px}
+.act:disabled{background:var(--card);color:var(--mut)}
+.link{border:0;background:none;color:var(--red);font-weight:600;padding:8px 0;text-decoration:underline;text-underline-offset:3px;min-height:40px}
+.bar{height:10px;border-radius:99px;background:var(--card);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--c,var(--red));border-radius:99px;transition:width .6s}
+.cap{margin-top:14px}
+.cap p{margin:0 0 4px;font-size:15px}
+.defi{margin-top:14px;border:2px dashed var(--ink);border-radius:12px;padding:12px}
+.defi .dt{display:flex;justify-content:space-between;font-weight:800;gap:10px}
+.defi .dt b{font-variant-numeric:tabular-nums;color:var(--red)}
+.trow{margin-top:10px;font-size:14px}
+.trow .tn{display:flex;align-items:center;gap:6px;font-weight:600;flex-wrap:wrap}
+.trow .tn i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.trow .tn em{font-style:normal;font-weight:400;color:var(--mut);margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tag{font-size:11px;font-weight:800;border:1px solid currentColor;border-radius:4px;padding:0 4px;color:var(--mut)}
+.ep{margin-top:16px}
+.ep ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ep li{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:10px;padding:8px 10px;font-size:15px;flex-wrap:wrap}
+.ep li .dia{width:22px;height:22px;flex:none;display:grid;place-items:center;color:#fff;font-weight:800;font-size:12px;position:relative}
+.ep li .dia::before{content:"";position:absolute;inset:3px;transform:rotate(45deg);background:var(--c)}
+.ep li .dia span{position:relative}
+.ep li.done{color:var(--mut)}.ep li.done .dia::before{background:#9aa0a8}
+.ep li .d{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ep li .arr{display:inline-block;transition:transform .4s}
+.ep li .link{margin-left:auto;font-size:13px;padding:4px 0;min-height:32px}
+.quiz{margin-top:10px;border-radius:12px;background:var(--card);padding:12px}
+.quiz p{margin:0 0 10px;font-weight:600;font-size:16px}
+.choices{display:grid;gap:8px}
+.choices button{text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:11px 12px;min-height:46px;font-size:15px}
+.choices button:active{background:var(--line)}
+.rank{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.rank li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.rank .pos{font:700 20px Cinzel,serif;color:var(--mut)}
+.rank .nm{font-weight:800;display:flex;gap:8px;align-items:center}
+.rank .nm i{width:12px;height:12px;border-radius:3px;background:var(--c);flex:none}
+.rank .pt{font-weight:800;font-size:20px;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.rank .sub{grid-column:2/4;color:var(--mut);font-size:13px}
+.rank .bar{grid-column:2/4;margin:0;height:8px}
+.live-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.live-list button{width:100%;text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 12px;display:flex;gap:10px;align-items:center;min-height:46px}
+.live-list b{flex:1}
+.live-list span{font-size:13px;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
+.dots{display:inline-flex;gap:3px}.dots i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.log{list-style:none;margin:0;padding:0}
+.log li{display:grid;grid-template-columns:44px 10px minmax(0,1fr);gap:8px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
+.log time{color:var(--mut);font-variant-numeric:tabular-nums;font-size:13px}
+.log i{width:10px;height:10px;border-radius:50%;background:var(--c,var(--mut));display:block}
+.empty{color:var(--mut);font-size:15px}
+.rules{padding-left:20px;margin:0}.rules li{margin-bottom:8px}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:8px}
+th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.menu{display:grid;gap:8px;margin-top:8px}
+.menu button{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:12px;text-align:left;font-weight:600;min-height:48px}
+</style>
+<section class="sheet" id="sheet">
+  <nav class="tabs" role="tablist">
+    <button type="button" data-tab="zone" class="on">Ma zone</button>
+    <button type="button" data-tab="rank">Classement</button>
+    <button type="button" data-tab="log">Journal</button>
+    <button type="button" data-tab="info">Infos</button>
+  </nav>
+  <div class="pane" id="pane"><p class="empty">Chargement de la partie…</p></div>
+</section>
+
+<style>
+.overlay{position:fixed;inset:0;z-index:2000;overflow-y:auto;background:var(--band);color:#fff;padding:max(24px,env(safe-area-inset-top)) 18px 32px}
+.jbox{max-width:440px;margin:0 auto;display:grid;gap:16px}
+.crest{width:108px;height:120px;margin:8px auto 0}
+.overlay h1{font:700 clamp(34px,10vw,48px)/1 Cinzel,serif;text-align:center;margin:0;letter-spacing:.06em}
+.overlay .lede{text-align:center;margin:-6px 0 0;font-size:17px;opacity:.92}
+.overlay label{display:grid;gap:6px;font-weight:600}
+.overlay input[type=text],.overlay input[type=password],.overlay input[type=number],.overlay select{width:100%;border:0;border-radius:10px;padding:12px;font-size:16px;background:#fff;color:#15171c;min-height:48px}
+.overlay fieldset{border:0;padding:0;margin:0}
+.overlay legend{font-weight:600;margin-bottom:6px}
+.tpick{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.tpick label{display:flex;align-items:center;gap:10px;background:rgb(255 255 255/.12);border:2px solid transparent;border-radius:12px;padding:12px;cursor:pointer;min-height:54px}
+.tpick input{position:absolute;opacity:0;pointer-events:none}
+.tpick label:has(input:checked){background:#fff;color:#15171c;border-color:#fff}
+.tpick label:has(input:focus-visible){outline:3px solid #fff;outline-offset:2px}
+.tpick i{width:18px;height:18px;border-radius:5px;background:var(--c);flex:none;border:2px solid #fff}
+.tpick span{font-weight:800}
+.tpick small{display:block;font-weight:400;opacity:.75;font-size:12px}
+.big{border:0;border-radius:12px;background:#15171c;color:#fff;font-weight:800;font-size:18px;padding:15px;min-height:56px;width:100%}
+.ghost{border:0;background:none;color:#fff;text-decoration:underline;text-underline-offset:3px;padding:10px;min-height:44px;font-weight:600}
+.err{min-height:1.4em;margin:0;font-weight:600;color:#ffe08a}
+.trialnote{background:rgb(0 0 0/.22);border-radius:12px;padding:10px 12px;font-size:14px;margin:0}
+.adm{max-width:640px;margin:0 auto;display:grid;gap:14px}
+.adm section{background:rgb(0 0 0/.18);border-radius:14px;padding:14px;display:grid;gap:10px}
+.adm h2{font-size:22px;color:#fff}
+.adm h3{margin:0;font-size:17px}
+.adm p{margin:0}
+.adm .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.adm .row>*{flex:1 1 140px}
+.adm .chk{display:flex;flex-direction:row;align-items:center;gap:10px;font-weight:400}
+.adm .chk input{width:22px;height:22px;flex:none}
+.adm input[type=color]{width:48px;height:44px;border:0;border-radius:8px;padding:0;background:none;flex:none}
+.adm .sm{border:1px solid rgb(255 255 255/.5);background:none;color:#fff;border-radius:10px;padding:10px 12px;min-height:44px;font-weight:600;flex:none}
+.adm .sm.w{background:#fff;color:#15171c;border-color:#fff}
+.adm .pl{display:grid;gap:6px;font-size:14px}
+.adm .pl div{display:flex;gap:8px;align-items:center;background:rgb(255 255 255/.08);border-radius:8px;padding:6px 8px}
+.adm .pl i{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.adm .pl span{flex:1}
+.fatal ol{padding-left:20px;margin:0;display:grid;gap:6px}
+.fatal code{background:rgb(0 0 0/.25);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.toast{position:fixed;left:50%;top:calc(110px + env(safe-area-inset-top));transform:translate(-50%,-20px);opacity:0;z-index:3000;background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:12px;font-weight:600;max-width:min(92vw,420px);text-align:center;transition:.25s;pointer-events:none;box-shadow:0 6px 20px rgb(0 0 0/.3)}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.toast.good{background:var(--good);color:#fff}.toast.bad{background:var(--red);color:#fff}
+</style>
+<div class="overlay" id="join" hidden>
+  <form class="jbox" id="joinForm" novalidate>
+    <svg class="crest" viewBox="0 0 108 120" aria-hidden="true">
+      <path d="M6 6h96v52c0 30-24 46-48 56C30 104 6 88 6 58z" fill="#fff"/>
+      <path d="M6 6h46v108C30 104 6 88 6 58z" fill="#E03131"/><path d="M56 6h46v52H56z" fill="#1C6DD0"/>
+      <path d="M56 62h46c-2 26-24 40-46 50z" fill="#E8890C"/>
+      <path d="M20 6c10 22 20 48 34 92M90 6c-10 24-22 50-36 92" stroke="#15171c" stroke-width="7" fill="none" stroke-linecap="round"/>
+      <path d="M20 6c10 22 20 48 34 92M90 6c-10 24-22 50-36 92" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/>
+    </svg>
+    <h1>Lugdunum</h1>
+    <p class="lede" id="jLede">La conquête de Lyon, quartier par quartier.</p>
+    <p class="trialnote" id="jTrial" hidden>Mode essai : Firebase n’est pas encore configuré. La partie n’est partagée qu’entre les onglets de ce navigateur.</p>
+    <label>Ton pseudo<input type="text" id="jName" maxlength="20" autocomplete="nickname" placeholder="ex. Léa"></label>
+    <fieldset><legend>Ton équipe</legend><div class="tpick" id="jTeams"></div></fieldset>
+    <label id="jCodeWrap" hidden>Code de la partie<input type="text" id="jCode" autocomplete="off" autocapitalize="characters"></label>
+    <button class="big" type="submit" id="jGo">Entrer dans la partie</button>
+    <p class="err" id="jErr" role="alert"></p>
+    <button class="ghost" type="button" id="spectate">Juste regarder la carte</button>
+  </form>
+</div>
+<div class="overlay" id="admin" hidden><div class="adm" id="admBox"></div></div>
+<div class="overlay fatal" id="fatal" hidden><div class="adm" id="fatalBox"></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+// =====================================================================
+//  Données et règles
+// =====================================================================
+const ZONE_LIST = [
+  {"id":"terreaux","name":"Terreaux","lat":45.7675,"lon":4.8336,"level":4},
+  {"id":"cordeliers","name":"Cordeliers","lat":45.763,"lon":4.8355,"level":3},
+  {"id":"bellecour","name":"Bellecour","lat":45.7578,"lon":4.832,"level":5},
+  {"id":"ainay","name":"Ainay","lat":45.7525,"lon":4.8282,"level":2},
+  {"id":"perrache","name":"Perrache","lat":45.7486,"lon":4.8262,"level":2},
+  {"id":"confluence","name":"Confluence","lat":45.7415,"lon":4.8185,"level":3},
+  {"id":"musee-conf","name":"Musée des Confluences","lat":45.7327,"lon":4.818,"level":4},
+  {"id":"saint-paul","name":"Saint-Paul","lat":45.7663,"lon":4.8268,"level":2},
+  {"id":"vieux-lyon","name":"Vieux Lyon","lat":45.7615,"lon":4.8275,"level":4},
+  {"id":"fourviere","name":"Fourvière","lat":45.7623,"lon":4.8225,"level":5},
+  {"id":"saint-just","name":"Saint-Just","lat":45.7565,"lon":4.815,"level":2},
+  {"id":"point-du-jour","name":"Point du Jour","lat":45.7598,"lon":4.7975,"level":2},
+  {"id":"menival","name":"Ménival","lat":45.753,"lon":4.785,"level":1},
+  {"id":"champvert","name":"Champvert","lat":45.769,"lon":4.793,"level":1},
+  {"id":"gorge-de-loup","name":"Gorge de Loup","lat":45.766,"lon":4.8046,"level":2},
+  {"id":"vaise","name":"Vaise","lat":45.779,"lon":4.805,"level":2},
+  {"id":"vaise-industrie","name":"Vaise Industrie","lat":45.788,"lon":4.8115,"level":1},
+  {"id":"duchere","name":"La Duchère","lat":45.7872,"lon":4.7955,"level":2},
+  {"id":"ile-barbe","name":"Saint-Rambert – Île Barbe","lat":45.7975,"lon":4.828,"level":3},
+  {"id":"pentes","name":"Pentes de la Croix-Rousse","lat":45.7712,"lon":4.832,"level":3},
+  {"id":"croix-rousse","name":"Croix-Rousse","lat":45.7748,"lon":4.8315,"level":4},
+  {"id":"henon","name":"Hénon","lat":45.78,"lon":4.8255,"level":2},
+  {"id":"gros-caillou","name":"Gros Caillou","lat":45.7765,"lon":4.8375,"level":3},
+  {"id":"tete-d-or","name":"Parc de la Tête d'Or","lat":45.7775,"lon":4.854,"level":4},
+  {"id":"cite-inter","name":"Cité Internationale","lat":45.786,"lon":4.854,"level":3},
+  {"id":"foch","name":"Foch – Masséna","lat":45.7693,"lon":4.848,"level":2},
+  {"id":"brotteaux","name":"Brotteaux","lat":45.7665,"lon":4.8595,"level":3},
+  {"id":"bellecombe","name":"Bellecombe","lat":45.768,"lon":4.873,"level":1},
+  {"id":"part-dieu","name":"Part-Dieu","lat":45.7605,"lon":4.858,"level":5},
+  {"id":"villette","name":"Villette","lat":45.7605,"lon":4.8675,"level":1},
+  {"id":"dauphine","name":"Dauphiné – Lacassagne","lat":45.754,"lon":4.871,"level":2},
+  {"id":"montchat","name":"Montchat","lat":45.7545,"lon":4.888,"level":2},
+  {"id":"guillotiere","name":"Guillotière","lat":45.7553,"lon":4.842,"level":4},
+  {"id":"saxe","name":"Saxe-Gambetta","lat":45.7535,"lon":4.848,"level":3},
+  {"id":"garibaldi","name":"Garibaldi","lat":45.75,"lon":4.8545,"level":1},
+  {"id":"sans-souci","name":"Sans Souci","lat":45.748,"lon":4.863,"level":2},
+  {"id":"berges","name":"Berges du Rhône","lat":45.7495,"lon":4.8375,"level":2},
+  {"id":"jean-mace","name":"Jean Macé","lat":45.745,"lon":4.842,"level":3},
+  {"id":"jean-jaures","name":"Jean Jaurès","lat":45.7385,"lon":4.8375,"level":2},
+  {"id":"debourg","name":"Debourg","lat":45.7312,"lon":4.84,"level":1},
+  {"id":"tony-garnier","name":"Halle Tony Garnier","lat":45.7318,"lon":4.8278,"level":3},
+  {"id":"gerland","name":"Gerland","lat":45.7238,"lon":4.8322,"level":4},
+  {"id":"parc-gerland","name":"Parc de Gerland","lat":45.719,"lon":4.841,"level":2},
+  {"id":"monplaisir","name":"Monplaisir – Lumière","lat":45.7455,"lon":4.871,"level":4},
+  {"id":"grange-blanche","name":"Grange Blanche","lat":45.7428,"lon":4.8795,"level":2},
+  {"id":"bachut","name":"Bachut","lat":45.736,"lon":4.8695,"level":2},
+  {"id":"etats-unis","name":"États-Unis","lat":45.732,"lon":4.862,"level":3},
+  {"id":"mermoz","name":"Mermoz","lat":45.731,"lon":4.887,"level":1},
+  {"id":"moulin-a-vent","name":"Moulin à Vent","lat":45.724,"lon":4.865,"level":1}
+];
+const QUESTIONS = [
+  {"l":1,"q":"Quels cours d’eau traversent Lyon ?","c":["Le Rhône et la Saône","La Loire et le Rhône","La Saône et l’Isère","Le Rhône et la Durance"]},
+  {"l":1,"q":"Comment appelle-t-on familièrement un enfant de Lyon ?","c":["Un gone","Un minot","Un pitchoun","Un drôle"]},
+  {"l":1,"q":"Comment s’appellent les passages qui traversent les immeubles du Vieux Lyon et de la Croix-Rousse ?","c":["Des traboules","Des venelles","Des miraboles","Des passerelles"]},
+  {"l":1,"q":"Quelle fête illumine Lyon autour du 8 décembre ?","c":["La Fête des Lumières","La Nuit Blanche","Les Nuits de Fourvière","La Fête des Canuts"]},
+  {"l":1,"q":"Comment s’appelle le restaurant traditionnel lyonnais ?","c":["Le bouchon","La brasserie","Le bistrot","La guinguette"]},
+  {"l":1,"q":"Quelle marionnette célèbre est née à Lyon ?","c":["Guignol","Polichinelle","Pinocchio","Arlequin"]},
+  {"l":1,"q":"Quel animal figure sur les armoiries de Lyon ?","c":["Un lion","Un aigle","Un ours","Un coq"]},
+  {"l":1,"q":"Quelle colline est surnommée « la colline qui prie » ?","c":["Fourvière","La Croix-Rousse","Saint-Just","Montchat"]},
+  {"l":1,"q":"Quelle colline est surnommée « la colline qui travaille » ?","c":["La Croix-Rousse","Fourvière","Saint-Just","La Duchère"]},
+  {"l":1,"q":"Quel est le nom de l’aéroport international de Lyon ?","c":["Saint-Exupéry","Bron-Lumière","Lyon-Bocuse","Satolas-Guignol"]},
+  {"l":1,"q":"Quel grand parc se trouve dans le 6e arrondissement ?","c":["Le parc de la Tête d’Or","Le parc de Gerland","Le parc de la Cerisaie","Le parc Blandan"]},
+  {"l":1,"q":"Combien d’arrondissements compte la ville de Lyon ?","c":["9","12","20","7"]},
+  {"l":1,"q":"Quel fromage frais aux herbes est une spécialité lyonnaise ?","c":["La cervelle de canut","La cancoillotte","Le brocciu","Le picodon"]},
+  {"l":1,"q":"De quelle couleur sont les pralines de la tarte lyonnaise ?","c":["Roses","Blanches","Vertes","Bleues"]},
+  {"l":1,"q":"Quelle est la plus grande gare de Lyon ?","c":["Part-Dieu","Perrache","Saint-Paul","Jean Macé"]},
+  {"l":1,"q":"Quelle basilique domine la ville depuis sa colline ?","c":["Notre-Dame de Fourvière","Le Sacré-Cœur","Saint-Martin d’Ainay","Notre-Dame de la Garde"]},
+  {"l":2,"q":"Quel était le nom de Lyon à l’époque romaine ?","c":["Lugdunum","Lutetia","Massilia","Burdigala"]},
+  {"l":2,"q":"Comment appelait-on les ouvriers de la soie à Lyon ?","c":["Les canuts","Les gones","Les mâchons","Les soyeux"]},
+  {"l":2,"q":"Quels Lyonnais ont inventé le cinématographe ?","c":["Les frères Lumière","Les frères Pathé","Les frères Montgolfier","Georges Méliès"]},
+  {"l":2,"q":"Quel empereur romain est né à Lugdunum ?","c":["Claude","Néron","Auguste","Hadrien"]},
+  {"l":2,"q":"Quel chef surnommé « Monsieur Paul » a fait la renommée de la gastronomie lyonnaise ?","c":["Paul Bocuse","Paul Haeberlin","Paul Bert","Paul Ricard"]},
+  {"l":2,"q":"Quelle statue équestre trône au centre de la place Bellecour ?","c":["Louis XIV","Napoléon Ier","Henri IV","Jeanne d’Arc"]},
+  {"l":2,"q":"Sur quelle place se trouve la fontaine Bartholdi ?","c":["Place des Terreaux","Place Bellecour","Place Carnot","Place des Jacobins"]},
+  {"l":2,"q":"Quel écrivain et aviateur, auteur du « Petit Prince », est né à Lyon ?","c":["Antoine de Saint-Exupéry","Jules Verne","Joseph Kessel","Romain Gary"]},
+  {"l":2,"q":"Quel surnom porte la tour Part-Dieu ?","c":["Le Crayon","La Gomme","Le Stylo","La Bougie"]},
+  {"l":2,"q":"Comment les Lyonnais surnomment-ils leurs funiculaires ?","c":["La ficelle","Le tire-fesses","La crémaillère","Le grimpeur"]},
+  {"l":2,"q":"Combien de lignes de métro compte Lyon ?","c":["4","3","5","6"]},
+  {"l":2,"q":"Quel festival d’été se tient dans le théâtre antique de Fourvière ?","c":["Les Nuits de Fourvière","Les Nuits sonores","Jazz à Vienne","Le Festival Lumière"]},
+  {"l":2,"q":"Quel Lyonnais a inventé un métier à tisser à cartes perforées ?","c":["Joseph Marie Jacquard","Louis Lumière","André-Marie Ampère","Claude Bernard"]},
+  {"l":2,"q":"Dans quel arrondissement se trouve le Mur des Canuts ?","c":["4e","1er","5e","9e"]},
+  {"l":2,"q":"Quel architecte lyonnais a conçu le quartier des États-Unis ?","c":["Tony Garnier","Charles Garnier","Jean Nouvel","Le Corbusier"]},
+  {"l":2,"q":"Quel musée de verre et d’acier a ouvert à la Confluence en 2014 ?","c":["Le musée des Confluences","Le musée des Beaux-Arts","Le musée Gadagne","Le musée d’Art contemporain"]},
+  {"l":2,"q":"Quelle charcuterie lyonnaise se cuit dans une pâte à brioche ?","c":["Le saucisson brioché","L’andouillette","La rosette","Le jésus"]},
+  {"l":2,"q":"Avec quel poisson prépare-t-on la quenelle lyonnaise traditionnelle ?","c":["Le brochet","Le saumon","La truite","Le cabillaud"]},
+  {"l":2,"q":"Quel ami de Guignol est un grand amateur de beaujolais ?","c":["Gnafron","Madelon","Polichinelle","Gringalet"]},
+  {"l":2,"q":"Quel pont relie la place Bellecour au quartier Saint-Jean ?","c":["Le pont Bonaparte","Le pont Wilson","Le pont de la Guillotière","Le pont Lafayette"]},
+  {"l":2,"q":"Comment s’appellent les halles gourmandes du 3e arrondissement ?","c":["Les Halles Paul Bocuse","Les Halles de la Martinière","Le Marché Saint-Antoine","Les Halles Tony Garnier"]},
+  {"l":2,"q":"Quel prix de cinéma est remis chaque automne au Festival Lumière ?","c":["Le prix Lumière","La Palme d’or","Le César d’honneur","L’Ours d’or"]},
+  {"l":2,"q":"À quoi ressemble la tour métallique de Fourvière ?","c":["Au sommet de la tour Eiffel","À un phare breton","À un minaret","À une antenne de satellite"]},
+  {"l":3,"q":"En quelle année Lugdunum a-t-elle été fondée ?","c":["43 av. J.-C.","52 av. J.-C.","12 av. J.-C.","177 apr. J.-C."]},
+  {"l":3,"q":"Quel Romain a fondé Lugdunum ?","c":["Lucius Munatius Plancus","Jules César","Agrippa","Marc Antoine"]},
+  {"l":3,"q":"En quelle année a éclaté la première révolte des canuts ?","c":["1831","1789","1848","1871"]},
+  {"l":3,"q":"En quelle année le site historique de Lyon est-il entré au patrimoine mondial de l’UNESCO ?","c":["1998","1985","2004","2011"]},
+  {"l":3,"q":"Quelle confiserie lyonnaise est un chocolat vert en forme de petit coussin ?","c":["Le coussin de Lyon","Le bouchon lyonnais","La papillote","Le calisson"]},
+  {"l":3,"q":"Comment s’appelle la femme de Guignol ?","c":["Madelon","Gnafronne","Margot","Colombine"]},
+  {"l":3,"q":"Quel savant né à Lyon a donné son nom à l’unité de courant électrique ?","c":["André-Marie Ampère","Alessandro Volta","James Watt","Georg Ohm"]},
+  {"l":3,"q":"Sur quel quai se trouve la Fresque des Lyonnais ?","c":["Quai Saint-Vincent","Quai Saint-Antoine","Quai Claude-Bernard","Quai Rambaud"]},
+  {"l":3,"q":"Le « tablier de sapeur » est préparé à partir de…","c":["Panse de bœuf","Joue de porc","Pied de veau","Langue de bœuf"]},
+  {"l":3,"q":"Quelle contenance a un « pot » lyonnais ?","c":["46 cl","50 cl","75 cl","33 cl"]},
+  {"l":3,"q":"Où prend sa source le Rhône ?","c":["Dans un glacier suisse","Dans le Jura","Dans le Massif central","Dans les Vosges"]},
+  {"l":3,"q":"Où se trouve l’amphithéâtre des Trois Gaules ?","c":["Sur les pentes de la Croix-Rousse","Sur la colline de Fourvière","À la Confluence","À Gerland"]},
+  {"l":3,"q":"Que célébraient les Lyonnais en illuminant leurs fenêtres le 8 décembre 1852 ?","c":["L’inauguration de la statue de la Vierge de Fourvière","La fin d’une épidémie de peste","Une victoire de Napoléon III","L’arrivée du chemin de fer"]}
+];
+const RULES = {
+  zoneRadius: 950, maxAccuracy: 75, pingFreshSec: 45, maxPingGap: 15,
+  captureBase: 30, capturePerLevel: 30, captureStaleSec: 180, defiMinutes: 20,
+  baliseRadius: 30, baliseMin: 80, baliseMaxBase: 150, baliseMaxPerLevel: 50,
+  wrongLockSec: 30, rerollLockSec: 60, maxRerolls: 2,
+  shieldCaptureMin: 5, shieldDefenseMin: 10, captureBonus: 10, pointsPerMinute: 1,
+};
+const LEVELS = {
+  1: { balises: 1, quiz: 1, qlevels: [1] },
+  2: { balises: 1, quiz: 2, qlevels: [1] },
+  3: { balises: 2, quiz: 2, qlevels: [1, 2] },
+  4: { balises: 2, quiz: 3, qlevels: [2] },
+  5: { balises: 3, quiz: 3, qlevels: [2, 3] },
+};
+const DEFAULT_TEAMS = [
+  { id: 't1', name: 'Les Gones', color: '#E03131' },
+  { id: 't2', name: 'Les Canuts', color: '#1C6DD0' },
+  { id: 't3', name: 'Les Traboulards', color: '#E8890C' },
+  { id: 't4', name: 'Les Mâchons', color: '#7B3FE4' },
+];
+QUESTIONS.forEach((q, i) => { q.id = 'q' + (i + 1); });
+const QBYID = Object.fromEntries(QUESTIONS.map(q => [q.id, q]));
+const CONF = window.LUGDUNUM || {};
+const GAME_ID = String(CONF.partie || 'lyon').toLowerCase().replace(/[^a-z0-9-]/g, '') || 'lyon';
+const TRIAL = !(CONF.firebase && CONF.firebase.apiKey);
+
+// =====================================================================
+//  Outils
+// =====================================================================
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const col = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#8a8f98';
+const pad = n => String(n).padStart(2, '0');
+const arr = v => Array.isArray(v) ? v : v && typeof v === 'object' ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]) : [];
+const rid = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(b => 'abcdefghijkmnopqrstuvwxyz23456789'[b % 33]).join(''); };
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const clean = v => JSON.parse(JSON.stringify(v));
+const LS = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
+};
+const fmtLeft = ms => { const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${pad(m)}:${pad(x)}` : `${m}:${pad(x)}`; };
+const fmtSec = s => { s = Math.round(s); return s >= 60 ? `${Math.floor(s / 60)} min${s % 60 ? ' ' + pad(s % 60) : ''}` : `${s} s`; };
+const fmtDur = ms => fmtSec(Math.max(0, Math.ceil(ms / 1000)));
+const hhmm = t => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const initials = n => String(n).trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+const fmtDist = m => m < 1000 ? `${Math.round(m / 5) * 5} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
+const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+
+// =====================================================================
+//  Géométrie : découpage de Lyon en zones (Voronoï limité à un disque)
+// =====================================================================
+const LAT0 = 45.76, LON0 = 4.84, KX = 111320 * Math.cos(LAT0 * Math.PI / 180), KY = 110574;
+const toXY = (lat, lon) => [(lon - LON0) * KX, (lat - LAT0) * KY];
+const toLL = (x, y) => [LAT0 + y / KY, LON0 + x / KX];
+const meters = (a, b) => { const p = toXY(a.lat, a.lon), q = toXY(b.lat, b.lon); return Math.hypot(p[0] - q[0], p[1] - q[1]); };
+function clipHalf(poly, nx, ny, c) {
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    const dp = nx * p[0] + ny * p[1] - c, dq = nx * q[0] + ny * q[1] - c;
+    if (dp <= 0) out.push(p);
+    if ((dp <= 0) !== (dq <= 0)) { const t = dp / (dp - dq); out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]); }
+  }
+  return out;
+}
+function insideXY(poly, x, y) {
+  let ins = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) ins = !ins;
+  }
+  return ins;
+}
+const ZONES = ZONE_LIST.map(z => ({ ...z, level: Math.min(5, Math.max(1, z.level | 0)), xy: toXY(z.lat, z.lon) }));
+for (const s of ZONES) {
+  const R = RULES.zoneRadius;
+  let poly = [];
+  for (let k = 0; k < 36; k++) { const a = k / 36 * 2 * Math.PI; poly.push([s.xy[0] + R * Math.cos(a), s.xy[1] + R * Math.sin(a)]); }
+  for (const o of ZONES) {
+    if (o === s) continue;
+    const dx = o.xy[0] - s.xy[0], dy = o.xy[1] - s.xy[1];
+    if (dx * dx + dy * dy > 4 * R * R) continue;
+    poly = clipHalf(poly, dx, dy, (o.xy[0] ** 2 + o.xy[1] ** 2 - s.xy[0] ** 2 - s.xy[1] ** 2) / 2);
+  }
+  s.polyXY = poly;
+  s.poly = poly.map(p => toLL(p[0], p[1]));
+}
+const Z = Object.fromEntries(ZONES.map(z => [z.id, z]));
+function zoneAt(lat, lon) {
+  const [x, y] = toXY(lat, lon);
+  for (const z of ZONES) if (Math.hypot(x - z.xy[0], y - z.xy[1]) <= RULES.zoneRadius && insideXY(z.polyXY, x, y)) return z.id;
+  return null;
+}
+function randomPointIn(z, minR, maxR) {
+  for (let k = 0; k < 90; k++) {
+    if (k && k % 30 === 0) { minR *= 0.5; maxR *= 0.75; }
+    const r = minR + Math.random() * (maxR - minR), a = Math.random() * 2 * Math.PI;
+    const x = z.xy[0] + r * Math.cos(a), y = z.xy[1] + r * Math.sin(a);
+    if (insideXY(z.polyXY, x, y)) { const [lat, lon] = toLL(x, y); return { lat: +lat.toFixed(6), lon: +lon.toFixed(6) }; }
+  }
+  return { lat: z.lat, lon: z.lon };
+}
+function spreadPoint(z, others) {
+  const maxR = RULES.baliseMaxBase + RULES.baliseMaxPerLevel * z.level;
+  let pt;
+  for (let k = 0; k < 30; k++) { pt = randomPointIn(z, RULES.baliseMin, maxR); if (others.every(o => meters(o, pt) > 90)) break; }
+  return pt;
+}
+const vec = (a, b) => {
+  const dx = (b.lon - a.lon) * 111320 * Math.cos(a.lat * Math.PI / 180), dy = (b.lat - a.lat) * 110574;
+  return { d: Math.hypot(dx, dy), deg: (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360 };
+};
+
+// =====================================================================
+//  Base de données : Firebase, ou mode essai local entre onglets
+// =====================================================================
+const FB_VERSION = '12.11.0';
+async function firebaseDB(cfg) {
+  const base = `https://www.gstatic.com/firebasejs/${FB_VERSION}/`;
+  const [A, AU, D] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-database.js')]);
+  const app = A.initializeApp(cfg);
+  const auth = AU.getAuth(app);
+  await AU.signInAnonymously(auth);
+  const d = D.getDatabase(app);
+  const R = p => D.ref(d, `lugdunum/${GAME_ID}` + (p ? '/' + p : ''));
+  const api = {
+    uid: auth.currentUser && auth.currentUser.uid, off: 0, connected: false,
+    offset: () => api.off,
+    watch(p, cb, last) { return D.onValue(last ? D.query(R(p), D.limitToLast(last)) : R(p), s => cb(s.val()), e => fatal('db', e)); },
+    get: async p => (await D.get(R(p))).val(),
+    set: (p, v) => D.set(R(p), v),
+    update: (p, v) => D.update(R(p), v),
+    push: (p, v) => D.push(R(p), v),
+    tx: async (p, fn) => { const r = await D.runTransaction(R(p), fn, { applyLocally: false }); return { committed: r.committed }; },
+  };
+  D.onValue(D.ref(d, '.info/serverTimeOffset'), s => { api.off = s.val() || 0; });
+  D.onValue(D.ref(d, '.info/connected'), s => { api.connected = !!s.val(); renderLive(); });
+  return api;
+}
+function localDB() {
+  const KEY = 'lug.essai.' + GAME_ID;
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+  let tree = load();
+  const keys = p => String(p).split('/').filter(Boolean);
+  const getP = p => { let o = tree; for (const k of keys(p)) { if (o == null || typeof o !== 'object') return null; o = o[k]; } return o === undefined ? null : o; };
+  const prune = o => { if (o && typeof o === 'object') { for (const k of Object.keys(o)) { if (o[k] === null || o[k] === undefined) delete o[k]; else { prune(o[k]); if (typeof o[k] === 'object' && !Object.keys(o[k]).length) delete o[k]; } } } return o; };
+  const setP = (p, v) => {
+    const ks = keys(p);
+    v = v == null ? null : prune(clean(v));
+    if (!ks.length) { tree = v || {}; return; }
+    let o = tree;
+    for (const k of ks.slice(0, -1)) { if (!o[k] || typeof o[k] !== 'object') o[k] = {}; o = o[k]; }
+    if (v == null || (typeof v === 'object' && !Object.keys(v).length)) delete o[ks.at(-1)]; else o[ks.at(-1)] = v;
+  };
+  const subs = [];
+  const val = s => { let v = getP(s.p); v = v == null ? null : clean(v); if (v && s.last) v = Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : 1).slice(-s.last)); return v; };
+  const emit = () => subs.forEach(s => s.cb(val(s)));
+  const bc = 'BroadcastChannel' in window ? new BroadcastChannel(KEY) : null;
+  if (bc) bc.onmessage = () => { tree = load(); emit(); };
+  window.addEventListener('storage', e => { if (e.key === KEY) { tree = load(); emit(); } });
+  const write = fn => { tree = load(); fn(); try { localStorage.setItem(KEY, JSON.stringify(tree)); } catch {} bc && bc.postMessage(1); setTimeout(emit, 0); };
+  let n = 0;
+  return {
+    uid: 'essai', connected: true, offset: () => 0,
+    watch(p, cb, last) { const s = { p, cb, last }; subs.push(s); setTimeout(() => cb(val(s)), 0); },
+    get: async p => { tree = load(); const v = getP(p); return v == null ? null : clean(v); },
+    set: async (p, v) => write(() => setP(p, v)),
+    update: async (p, o) => write(() => { for (const [k, v] of Object.entries(o)) setP(p + '/' + k, v); }),
+    push: async (p, v) => write(() => setP(`${p}/${Date.now().toString(36).padStart(9, '0')}${(n++ % 1296).toString(36).padStart(2, '0')}${rid(3)}`, v)),
+    tx: async (p, fn) => {
+      let committed = false;
+      write(() => { const cur = getP(p); const r = fn(cur == null ? null : clean(cur)); if (r !== undefined) { setP(p, r); committed = true; } });
+      return { committed };
+    },
+  };
+}
+
+// =====================================================================
+//  État de la partie
+// =====================================================================
+let db = null;
+const S = { settings: null, game: null, teams: null, zones: null, players: null, events: null };
+const loaded = new Set();
+// ?joueur=2 dans l'adresse permet d'avoir un 2e joueur dans le même navigateur (pratique en mode essai)
+const SLOT = (new URLSearchParams(location.search).get('joueur') || '').replace(/[^a-z0-9]/gi, '').slice(0, 8);
+const ME_KEY = 'lug.moi.' + GAME_ID + (SLOT ? '.' + SLOT : '');
+let me = (() => { try { return JSON.parse(LS.get(ME_KEY)); } catch { return null; } })();
+let meSeen = false, spectator = LS.get('lug.spectate' + (SLOT ? '.' + SLOT : '')) === '1';
+const now = () => Date.now() + (db ? db.offset() : 0);
+
+const tname = id => (S.teams && S.teams[id] && S.teams[id].name) || 'Équipe disparue';
+const plural = id => /^les\s/i.test(tname(id));
+const vb = (id, s, p) => plural(id) ? p : s;
+const low = id => tname(id).replace(/^(Les|Le|La)\s/, m => m.toLowerCase());
+const de = id => { const n = tname(id); if (/^les\s/i.test(n)) return 'des ' + n.slice(4); if (/^le\s/i.test(n)) return 'du ' + n.slice(3); return (/^[aeiouyéèêàâîôûh]/i.test(n) ? 'd’' : 'de ') + low(id); };
+const aux = id => { const n = tname(id); if (/^les\s/i.test(n)) return 'aux ' + n.slice(4); if (/^le\s/i.test(n)) return 'au ' + n.slice(3); return 'à ' + low(id); };
+const EV = (type, text, team, zone, t) => ({ t, type, text, team: team || null, zone: zone || null });
+
+function status() {
+  const g = S.game, t = now();
+  if (!g || !g.startedAt || t < g.startedAt) return 'waiting';
+  if (g.endsAt && t >= g.endsAt) return 'ended';
+  return 'running';
+}
+const clampEnd = t => (S.game && S.game.endsAt) ? Math.min(t, S.game.endsAt) : t;
+function teamList() {
+  return Object.entries(S.teams || {}).map(([id, t]) => ({ id, name: t.name, color: col(t.color), order: t.order || 0 })).sort((a, b) => a.order - b.order);
+}
+function scores() {
+  const t = clampEnd(now()), sc = {};
+  for (const z of ZONES) {
+    const zs = S.zones && S.zones[z.id];
+    if (!zs) continue;
+    for (const [k, v] of Object.entries(zs.acc || {})) sc[k] = (sc[k] || 0) + v;
+    for (const [k, v] of Object.entries(zs.bonus || {})) sc[k] = (sc[k] || 0) + v;
+    if (zs.o && zs.since) sc[zs.o] = (sc[zs.o] || 0) + z.level * RULES.pointsPerMinute * Math.max(0, t - zs.since) / 60000;
+  }
+  return sc;
+}
+// Vue simplifiée de la partie pour l'affichage
+function derive() {
+  const t = now(), sc = scores(), counts = {}, zones = {};
+  for (const z of ZONES) {
+    const zs = (S.zones && S.zones[z.id]) || {};
+    if (zs.o) counts[zs.o] = (counts[zs.o] || 0) + 1;
+    const o = { o: zs.o || null };
+    if (zs.sh > t) o.sh = zs.sh;
+    if (zs.c && zs.c.last > t - RULES.captureStaleSec * 1000) o.c = { t: zs.c.t, p: Math.floor(zs.c.p || 0), n: zs.c.n };
+    if (zs.d && zs.d.end > t && zs.d.teams) {
+      o.d = { end: zs.d.end, att: zs.d.att, def: zs.d.def || null, teams: {} };
+      for (const [tid, ep] of Object.entries(zs.d.teams)) o.d.teams[tid] = { b: arr(ep.b).filter(b => b.done).length, bn: arr(ep.b).length, q: ep.ok || 0, qn: ep.need };
+    }
+    zones[z.id] = o;
+  }
+  const players = Object.entries(S.players || {}).map(([id, p]) => ({ id, ...p })).filter(p => p.at && t - p.at < 10 * 60000 && p.lat != null);
+  const teams = teamList().map(tm => ({ ...tm, score: Math.floor(sc[tm.id] || 0), zones: counts[tm.id] || 0, players: players.filter(p => p.team === tm.id).length }));
+  const st = S.settings || {};
+  const res = {
+    now: t,
+    game: { name: st.gameName || 'Lugdunum', status: status(), startedAt: S.game && S.game.startedAt, endsAt: S.game && S.game.endsAt, refresh: st.refresh || 30, demo: !!st.demo, needCode: !!st.joinCode, showAll: !!st.showAll },
+    teams, zones,
+    events: Object.values(S.events || {}).sort((a, b) => a.t - b.t),
+    players: [], me: null,
+  };
+  if (me) {
+    res.players = players.filter(p => p.id !== me.id && (st.showAll || p.team === me.team));
+    const epreuves = [];
+    for (const z of ZONES) {
+      const d = S.zones && S.zones[z.id] && S.zones[z.id].d, e = d && d.end > t && d.teams && d.teams[me.team];
+      if (!e) continue;
+      const q = e.cur && QBYID[e.cur.id];
+      epreuves.push({
+        zone: z.id, end: d.end, need: e.need, correct: e.ok || 0, lock: e.lock > t ? e.lock : 0, rerollsLeft: RULES.maxRerolls - (e.rr || 0),
+        balises: arr(e.b), q: q ? { k: e.cur.k, text: q.q, choices: arr(e.cur.order).map(i => q.c[i]) } : null,
+      });
+    }
+    res.me = { ...me, epreuves };
+  } else if (st.showAll) res.players = players;
+  return res;
+}
+
+// =====================================================================
+//  Règles du jeu (exécutées dans des transactions sur la zone)
+// =====================================================================
+function pickQ(ep, levels) {
+  const asked = arr(ep.asked);
+  let pool = QUESTIONS.filter(q => levels.includes(q.l) && !asked.includes(q.id));
+  if (!pool.length) pool = QUESTIONS.filter(q => levels.includes(q.l));
+  const q = pool[Math.floor(Math.random() * pool.length)];
+  ep.asked = [...asked, q.id];
+  return { id: q.id, k: rid(6), order: shuffle(q.c.map((_, i) => i)) };
+}
+function newEp(z) {
+  const L = LEVELS[z.level], b = [];
+  for (let i = 0; i < L.balises; i++) b.push({ ...spreadPoint(z, b), done: false });
+  const ep = { b, need: L.quiz, ok: 0, lock: 0, rr: 0, asked: [] };
+  ep.cur = pickQ(ep, L.qlevels);
+  return ep;
+}
+const epDone = ep => (ep.ok || 0) >= ep.need && arr(ep.b).every(b => b.done);
+const normZone = cur => {
+  const zs = cur && typeof cur === 'object' ? cur : {};
+  zs.acc = zs.acc || {}; zs.bonus = zs.bonus || {};
+  if (zs.d) { zs.d.teams = zs.d.teams || {}; for (const ep of Object.values(zs.d.teams)) { ep.b = arr(ep.b); ep.asked = arr(ep.asked); if (ep.cur) ep.cur.order = arr(ep.cur.order); } }
+  return zs;
+};
+function win(zs, z, T, how, t, ev) {
+  const prev = zs.o;
+  if (prev && zs.since) zs.acc[prev] = (zs.acc[prev] || 0) + z.level * RULES.pointsPerMinute * Math.max(0, clampEnd(t) - zs.since) / 60000;
+  const bonus = RULES.captureBonus * z.level;
+  zs.bonus[T] = (zs.bonus[T] || 0) + bonus;
+  Object.assign(zs, { o: T, since: t, c: null, d: null, sh: t + RULES.shieldCaptureMin * 60000 });
+  ev.push(EV(how, prev && prev !== T
+    ? `${tname(T)} ${vb(T, 'prend', 'prennent')} ${z.name} ${aux(prev)} (+${bonus} pts)`
+    : `${tname(T)} ${how === 'defi' ? vb(T, 'remporte le défi et prend', 'remportent le défi et prennent') : vb(T, 'capture', 'capturent')} ${z.name} (+${bonus} pts)`, T, z.id, t));
+}
+function checkDone(zs, z, t, ev) {
+  if (!zs.d) return;
+  for (const [tid, ep] of Object.entries(zs.d.teams)) {
+    if (!epDone(ep)) continue;
+    if (tid === zs.o) {
+      zs.d = null; zs.sh = t + RULES.shieldDefenseMin * 60000;
+      ev.push(EV('defense', `${tname(tid)} ${vb(tid, 'défend', 'défendent')} ${z.name} ! Zone protégée ${RULES.shieldDefenseMin} min`, tid, z.id, t));
+    } else win(zs, z, tid, 'defi', t, ev);
+    return;
+  }
+}
+// Transaction sur une zone : fn(zone, événements, échec) renvoie la zone modifiée, ou rien pour annuler
+async function zoneTx(zid, fn) {
+  let evs = [], err = null;
+  const r = await db.tx(`zones/${zid}`, cur => {
+    evs = []; err = null;
+    const out = fn(normZone(cur), evs, m => { err = m; });
+    return out === undefined ? undefined : clean(out);
+  });
+  if (r.committed) { for (const e of evs) await db.push('events', e); return true; }
+  if (err) throw new Error(err);
+  return false;
+}
+
+// =====================================================================
+//  Actions des joueurs
+// =====================================================================
+let pos = null, gps = 'idle', watchId = null, lastPing = null, pinging = false;
+const posFresh = () => pos && (pos.demo || Date.now() - pos.t < 120000);
+const here = () => pos ? zoneAt(pos.lat, pos.lon) : null;
+function requireHere() {
+  if (!me) throw new Error('Rejoins d’abord une équipe.');
+  if (!pos) throw new Error('Position inconnue : active la localisation.');
+  if (!pos.demo && Date.now() - pos.t > RULES.pingFreshSec * 1000) throw new Error('Position trop ancienne : attends que le GPS se mette à jour.');
+  if (!pos.demo && pos.acc > RULES.maxAccuracy) throw new Error(`GPS trop imprécis (±${pos.acc} m). Mets-toi à découvert.`);
+  const z = here();
+  if (!z) throw new Error('Tu es en dehors des zones de jeu.');
+  return Z[z];
+}
+function requireRunning() {
+  const st = status();
+  if (st === 'ended') throw new Error('La partie est terminée.');
+  if (st !== 'running') throw new Error('La partie n’a pas encore commencé.');
+}
+
+async function ping() {
+  if (!me || !posFresh() || pinging) return;
+  if (pos.demo && !(S.settings && S.settings.demo)) { pos = null; renderGps(); return; }
+  pinging = true;
+  try {
+    const t = now(), zid = here(), ok = !!pos.demo || pos.acc <= RULES.maxAccuracy, p = { ...pos };
+    await db.update(`players/${me.id}`, { name: me.name, team: me.team, lat: +p.lat.toFixed(6), lon: +p.lon.toFixed(6), acc: p.acc, at: t, zone: zid, demo: !!p.demo });
+    const prev = lastPing;
+    lastPing = { t, z: zid, ok };
+    if (status() !== 'running' || !ok) return;
+    // Capture : chaque coéquipier présent ajoute son temps de présence
+    const zs0 = zid && S.zones && S.zones[zid];
+    if (zs0 && zs0.c && zs0.c.t === me.team && prev && prev.z === zid && prev.ok) {
+      const dt = Math.min((t - prev.t) / 1000, RULES.maxPingGap);
+      if (dt > 0) await zoneTx(zid, (zs, ev) => {
+        if (!zs.c || zs.c.t !== me.team) return;
+        zs.c.p = (zs.c.p || 0) + dt; zs.c.last = t;
+        if (zs.c.p >= zs.c.n) win(zs, Z[zid], me.team, 'capture', t, ev);
+        return zs;
+      });
+    }
+    // Balises des défis de l'équipe
+    const reach = RULES.baliseRadius + Math.min(p.acc || 0, 20);
+    for (const z of ZONES) {
+      const d = S.zones && S.zones[z.id] && S.zones[z.id].d, ep = d && d.end > t && d.teams && d.teams[me.team];
+      if (!ep || !arr(ep.b).some(b => !b.done && meters(p, b) <= reach)) continue;
+      await zoneTx(z.id, (zs, ev) => {
+        const e = zs.d && zs.d.end > t && zs.d.teams[me.team];
+        if (!e) return;
+        let hit = 0;
+        e.b.forEach(b => { if (!b.done && meters(p, b) <= reach) { b.done = true; b.by = me.name; hit++; } });
+        if (!hit) return;
+        ev.push(EV('balise', `${me.name} (${tname(me.team)}) atteint une balise à ${z.name}`, me.team, z.id, t));
+        checkDone(zs, z, t, ev);
+        return zs;
+      });
+    }
+  } catch (e) { console.warn(e); }
+  finally { pinging = false; }
+}
+
+async function claim() {
+  requireRunning();
+  const z = requireHere();
+  lastPing = null;
+  await ping();
+  const T = me.team, t = now();
+  await zoneTx(z.id, (zs, ev, fail) => {
+    if (zs.d && zs.d.end > t) {
+      if (zs.d.teams[T]) return fail('Ton équipe participe déjà à ce défi.');
+      zs.d.teams[T] = newEp(z);
+      ev.push(EV('defi', `${tname(T)} ${vb(T, 'se lance', 'se lancent')} aussi dans le défi de ${z.name}`, T, z.id, t));
+      return zs;
+    }
+    zs.d = null;
+    if (zs.o === T) return fail('Cette zone appartient déjà à ton équipe.');
+    if (zs.sh > t) return fail(`Zone protégée encore ${fmtDur(zs.sh - t)}.`);
+    const startDefi = (teams, att) => {
+      zs.d = { start: t, end: t + RULES.defiMinutes * 60000, att, def: zs.o || null, teams: {} };
+      for (const tid of teams) zs.d.teams[tid] = newEp(z);
+      zs.c = null;
+    };
+    if (zs.c && zs.c.last > t - RULES.captureStaleSec * 1000) {
+      if (zs.c.t === T) return fail('Ton équipe est déjà en train de capturer cette zone.');
+      const other = zs.c.t;
+      startDefi([other, T], T);
+      ev.push(EV('defi', `Conflit à ${z.name} : ${tname(T)} ${vb(T, 'conteste', 'contestent')} la capture ${de(other)}. Défi de niveau ${z.level} !`, T, z.id, t));
+      return zs;
+    }
+    if (zs.o) {
+      const o = zs.o;
+      startDefi([T, o], T);
+      ev.push(EV('defi', `${tname(T)} ${vb(T, 'attaque', 'attaquent')} ${z.name}, tenue par ${low(o)}. Défi de niveau ${z.level} !`, T, z.id, t));
+      return zs;
+    }
+    zs.c = { t: T, p: 0, n: RULES.captureBase + RULES.capturePerLevel * z.level, start: t, last: t };
+    ev.push(EV('capture', `${tname(T)} ${vb(T, 'commence', 'commencent')} à capturer ${z.name}`, T, z.id, t));
+    return zs;
+  });
+  lastPing = { t, z: z.id, ok: true };
+}
+
+async function answer(k, choice) {
+  requireRunning();
+  const z = requireHere(), t = now();
+  let good = false, correct = '';
+  await zoneTx(z.id, (zs, ev, fail) => {
+    const ep = zs.d && zs.d.end > t && zs.d.teams[me.team];
+    if (!ep) return fail('Aucun défi en cours pour ton équipe dans cette zone.');
+    if (ep.lock > t) return fail(`Questions bloquées encore ${fmtDur(ep.lock - t)}.`);
+    if (!ep.cur || ep.cur.k !== k) return fail('Un coéquipier a déjà répondu à cette question.');
+    const q = QBYID[ep.cur.id], L = LEVELS[z.level];
+    good = ep.cur.order[choice] === 0; correct = q.c[0];
+    if (good) {
+      ep.ok = (ep.ok || 0) + 1;
+      ep.cur = ep.ok < ep.need ? pickQ(ep, L.qlevels) : null;
+      checkDone(zs, z, t, ev);
+    } else {
+      ep.lock = t + RULES.wrongLockSec * 1000;
+      ep.cur = pickQ(ep, L.qlevels);
+    }
+    return zs;
+  });
+  return { good, correct };
+}
+
+async function reroll(zid, index) {
+  requireRunning();
+  const z = Z[zid], t = now();
+  await zoneTx(zid, (zs, ev, fail) => {
+    const ep = zs.d && zs.d.end > t && zs.d.teams[me.team];
+    if (!ep) return fail('Ce défi est terminé.');
+    const b = ep.b[index];
+    if (!b || b.done) return fail('Cette balise est déjà validée.');
+    if ((ep.rr || 0) >= RULES.maxRerolls) return fail('Plus de changement de balise possible pour ce défi.');
+    Object.assign(b, spreadPoint(z, ep.b.filter(x => x !== b)));
+    ep.rr = (ep.rr || 0) + 1;
+    ep.lock = Math.max(ep.lock || 0, t) + RULES.rerollLockSec * 1000;
+    return zs;
+  });
+}
+
+// Ménage partagé : défis expirés, captures abandonnées, fin de partie (n'importe quel téléphone peut le faire)
+async function janitor() {
+  if (!db || !loaded.has('zones')) return;
+  const t = now();
+  if (status() === 'running') {
+    for (const z of ZONES) {
+      const zs = S.zones && S.zones[z.id];
+      if (!zs) continue;
+      if (zs.d && zs.d.end <= t) {
+        await zoneTx(z.id, (x, ev) => {
+          if (!x.d || x.d.end > t) return;
+          ev.push(EV('fin-defi', x.o ? `Temps écoulé à ${z.name} : ${tname(x.o)} ${vb(x.o, 'garde', 'gardent')} la zone` : `Temps écoulé à ${z.name} : personne n’a fini, la zone reste neutre`, x.o, z.id, t));
+          x.d = null;
+          if (x.o) x.sh = t + RULES.shieldCaptureMin * 60000;
+          return x;
+        }).catch(() => {});
+      } else if (zs.c && zs.c.last <= t - RULES.captureStaleSec * 1000) {
+        await zoneTx(z.id, (x, ev) => {
+          if (!x.c || x.c.last > t - RULES.captureStaleSec * 1000) return;
+          ev.push(EV('abandon', `${tname(x.c.t)} ${vb(x.c.t, 'abandonne', 'abandonnent')} la capture de ${z.name}`, x.c.t, z.id, t));
+          x.c = null;
+          return x;
+        }).catch(() => {});
+      }
+    }
+  }
+  const g = S.game;
+  if (g && g.endsAt && t >= g.endsAt && !g.endAnnounced) {
+    const r = await db.tx('game', cur => { if (!cur || cur.endAnnounced || !cur.endsAt || t < cur.endsAt) return; cur.endAnnounced = true; return cur; }).catch(() => ({}));
+    if (r.committed) {
+      const w = derive().teams.sort((a, b) => b.score - a.score)[0];
+      await db.push('events', EV('fin', w ? `Fin de la partie ! Victoire ${de(w.id)} avec ${w.score} points` : 'Fin de la partie !', w && w.id, null, t));
+    }
+  }
+}
+
+// =====================================================================
+//  Affichage
+// =====================================================================
+let state = null, map = null, selected = null, tab = 'zone', lastPane = '', lastZone = null, timer = null, lastSync = 0;
+let wantWake = false, wake = null;
+const teamById = id => (state ? state.teams : []).find(t => t.id === id);
+const tName = id => (teamById(id) || {}).name || 'Équipe disparue';
+const tCol = id => col((teamById(id) || {}).color);
+const tLow = id => tName(id).replace(/^(Les|Le|La)\s/, m => m.toLowerCase());
+const myTeam = () => (state && state.me && state.me.team) || null;
+const running = () => state && state.game.status === 'running';
+const captureSec = lvl => RULES.captureBase + RULES.capturePerLevel * lvl;
+const myEp = zid => ((state && state.me && state.me.epreuves) || []).find(e => e.zone === zid);
+const involved = () => {
+  if (!me || !state || !state.me) return false;
+  if (state.me.epreuves.length) return true;
+  const z = here(), zs = z && state.zones[z];
+  return !!(zs && zs.c && zs.c.t === me.team);
+};
+
+function leafletView(el) {
+  const m = L.map(el, { zoomControl: false, minZoom: 11, maxZoom: 19 });
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  L.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark ? 'dark_all' : 'rastertiles/voyager'}/{z}/{x}/{y}{r}.png`, {
+    subdomains: 'abcd', maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
+  }).addTo(m);
+  L.control.zoom({ position: 'topright' }).addTo(m);
+  let tapCb = () => {}, zoneCb = () => {};
+  const polys = {};
+  for (const z of ZONES) {
+    const p = L.polygon(z.poly, { weight: 1, color: '#8a8f98', fillOpacity: .05 }).addTo(m);
+    p.bindTooltip(esc(z.name), { permanent: true, direction: 'center', className: 'zlab', interactive: false });
+    p.on('click', () => zoneCb(z.id));
+    polys[z.id] = p;
+  }
+  m.fitBounds(L.latLngBounds(ZONES.flatMap(z => z.poly)), { padding: [8, 8] });
+  const lab = () => el.classList.toggle('show-labels', m.getZoom() >= 14);
+  m.on('zoomend', lab); lab();
+  m.on('click', e => tapCb(e.latlng.lat, e.latlng.lng));
+  const acc = L.circle([LAT0, LON0], { radius: 10, weight: 1, fillOpacity: .12, interactive: false });
+  const dot = L.circleMarker([LAT0, LON0], { radius: 8, weight: 3, color: '#fff', fillOpacity: 1, interactive: false });
+  const mates = L.layerGroup().addTo(m), bals = L.layerGroup().addTo(m);
+  return {
+    style(id, s) {
+      const p = polys[id];
+      p.setStyle({ color: s.stroke, weight: s.weight, opacity: s.opacity, fillColor: s.fill, fillOpacity: s.fillOpacity, dashArray: s.dash || null });
+      const pe = p.getElement(); if (pe) pe.classList.toggle('z-defi', !!s.defi);
+      const tt = p.getTooltip(), te = tt && tt.getElement(); if (te) te.classList.toggle('hot', !!s.hot);
+    },
+    me(pt, c) {
+      if (!pt) { acc.remove(); dot.remove(); return; }
+      acc.setLatLng([pt.lat, pt.lon]).setRadius(Math.max(pt.acc || 5, 5)).setStyle({ color: c, fillColor: c });
+      dot.setLatLng([pt.lat, pt.lon]).setStyle({ fillColor: c });
+      if (!m.hasLayer(dot)) { acc.addTo(m); dot.addTo(m); }
+    },
+    mates(list) {
+      mates.clearLayers();
+      for (const x of list) L.marker([x.lat, x.lon], { keyboard: false, icon: L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13], html: `<div class="mate" style="--c:${x.color}">${esc(initials(x.name))}</div>` }) })
+        .bindTooltip(esc(x.name), { direction: 'top', offset: [0, -12] }).addTo(mates);
+    },
+    balises(list) {
+      bals.clearLayers();
+      for (const b of list) L.marker([b.lat, b.lon], { keyboard: false, interactive: false, icon: L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14], html: `<div class="bal${b.done ? ' ok' : ''}" style="--c:${b.color}"><span>${b.n}</span></div>` }) }).addTo(bals);
+    },
+    center(lat, lon) { m.setView([lat, lon], Math.max(m.getZoom(), 15)); },
+    fitZone(id) { m.fitBounds(polys[id].getBounds(), { padding: [30, 30], maxZoom: 16 }); },
+    onTap(cb) { tapCb = cb; }, onZone(cb) { zoneCb = cb; },
+    resize() { m.invalidateSize(); },
+  };
+}
+// Carte simplifiée si le fond de carte ne charge pas
+function svgView(el) {
+  const pts = ZONES.flatMap(z => z.poly);
+  const minLat = Math.min(...pts.map(p => p[0])), maxLat = Math.max(...pts.map(p => p[0]));
+  const minLon = Math.min(...pts.map(p => p[1])), maxLon = Math.max(...pts.map(p => p[1]));
+  const kx = Math.cos(LAT0 * Math.PI / 180) * 10000, ky = 10000;
+  const P = (lat, lon) => [(lon - minLon) * kx, (maxLat - lat) * ky];
+  const W = (maxLon - minLon) * kx, H = (maxLat - minLat) * ky;
+  const path = z => 'M' + z.poly.map(p => P(p[0], p[1]).map(v => v.toFixed(1)).join(',')).join('L') + 'Z';
+  el.innerHTML = `<svg class="fallback" viewBox="-10 -10 ${W + 20} ${H + 20}" preserveAspectRatio="xMidYMid meet">
+    ${ZONES.map(z => `<path data-z="${z.id}" d="${path(z)}" vector-effect="non-scaling-stroke"/>`).join('')}
+    ${ZONES.map(z => { const [x, y] = P(z.lat, z.lon); return `<text data-t="${z.id}" x="${x.toFixed(1)}" y="${y.toFixed(1)}">${esc(z.name)}</text>`; }).join('')}
+    <g id="fbB"></g><g id="fbM"></g><g id="fbMe"></g></svg><div class="fbnote">Carte simplifiée</div>`;
+  const svg = el.querySelector('svg');
+  let tapCb = () => {}, zoneCb = () => {};
+  svg.addEventListener('click', e => {
+    const zp = e.target.closest('[data-z]');
+    if (zp) zoneCb(zp.dataset.z);
+    const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const q = pt.matrixTransform(svg.getScreenCTM().inverse());
+    tapCb(maxLat - q.y / ky, minLon + q.x / kx);
+  });
+  const circ = (lat, lon, r, f, extra = '') => { const [x, y] = P(lat, lon); return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" fill="${f}" ${extra}/>`; };
+  return {
+    style(id, s) {
+      const p = svg.querySelector(`[data-z="${id}"]`);
+      p.setAttribute('fill', s.fill); p.setAttribute('fill-opacity', s.fillOpacity);
+      p.setAttribute('stroke', s.stroke); p.setAttribute('stroke-width', s.weight); p.setAttribute('stroke-opacity', s.opacity);
+      p.setAttribute('stroke-dasharray', s.dash || 'none');
+      p.classList.toggle('z-defi', !!s.defi);
+      svg.querySelector(`[data-t="${id}"]`).style.fill = s.hot ? 'var(--red)' : '';
+    },
+    me(pt, c) { svg.querySelector('#fbMe').innerHTML = pt ? circ(pt.lat, pt.lon, 7, c, 'stroke="#fff" stroke-width="3"') : ''; },
+    mates(list) { svg.querySelector('#fbM').innerHTML = list.map(x => circ(x.lat, x.lon, 5, x.color, 'stroke="#fff" stroke-width="2"')).join(''); },
+    balises(list) {
+      svg.querySelector('#fbB').innerHTML = list.map(b => { const [x, y] = P(b.lat, b.lon); return `<rect x="${(x - 5).toFixed(1)}" y="${(y - 5).toFixed(1)}" width="10" height="10" transform="rotate(45 ${x.toFixed(1)} ${y.toFixed(1)})" fill="${b.done ? '#9aa0a8' : b.color}" stroke="#fff" stroke-width="2"/>`; }).join('');
+    },
+    center() {}, fitZone() {}, resize() {},
+    onTap(cb) { tapCb = cb; }, onZone(cb) { zoneCb = cb; },
+  };
+}
+
+// ---------- GPS ----------
+function startGPS() {
+  if (watchId != null || !me) return;
+  if (!('geolocation' in navigator)) { gps = 'none'; renderGps(); return; }
+  gps = 'wait'; renderGps();
+  watchId = navigator.geolocation.watchPosition(onGpsPos, onGpsErr, { enableHighAccuracy: true, maximumAge: 3000, timeout: 30000 });
+}
+function onGpsPos(p) {
+  if (pos && pos.demo) return;
+  pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: Math.round(p.coords.accuracy), t: Date.now() };
+  gps = 'ok';
+  onMove();
+}
+function onGpsErr(err) { if (pos && pos.demo) return; gps = err.code === 1 ? 'denied' : 'err'; renderGps(); }
+function refreshGps() {
+  if (watchId == null || (pos && pos.demo) || (pos && Date.now() - pos.t < 15000)) return;
+  navigator.geolocation.getCurrentPosition(onGpsPos, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+}
+function onMove() {
+  renderGps();
+  if (!map || !state) return;
+  map.me(pos, tCol(myTeam()));
+  const z = here();
+  if (z !== lastZone) {
+    lastZone = z;
+    refresh();
+    if (Date.now() - lastSync > 3000) { lastSync = Date.now(); ping(); }
+  } else if (involved() && Date.now() - lastSync > 5000) { lastSync = Date.now(); ping(); }
+}
+function renderGps() {
+  const el = $('#gps');
+  let t = '', bad = false;
+  if (!me) t = spectator ? 'Mode spectateur' : '';
+  else if (pos && pos.demo) t = 'Démo : touche la carte pour bouger';
+  else if (gps === 'ok' && pos) { t = `GPS ±${pos.acc} m`; bad = pos.acc > RULES.maxAccuracy; if (bad) t += ' · trop imprécis'; }
+  else if (gps === 'denied') { t = 'Localisation refusée : autorise-la dans les réglages du navigateur'; bad = true; }
+  else if (gps === 'none') { t = 'Ce navigateur ne donne pas la position'; bad = true; }
+  else if (gps === 'err') { t = 'GPS indisponible, on réessaie…'; bad = true; }
+  else t = 'Recherche du GPS…';
+  if (me && state && state.game.demo && !(pos && pos.demo)) t += ' · démo : touche la carte';
+  el.textContent = t; el.hidden = !t; el.classList.toggle('bad', bad);
+}
+let fastMode = false;
+function loop() {
+  clearTimeout(timer);
+  const fast = fastMode = involved();
+  if (fast) refreshGps();
+  ping();
+  timer = setTimeout(loop, (fast ? 5 : (state ? state.game.refresh : 30)) * 1000);
+}
+
+// ---------- Rendu ----------
+let raf = 0;
+function refresh() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; doRefresh(); }); }
+function doRefresh() {
+  if (!['settings', 'game', 'teams', 'zones'].every(k => loaded.has(k))) return;
+  const prev = state;
+  state = derive();
+  if (prev) notify(prev, state);
+  render();
+  if (me && involved() !== fastMode) loop();   // on accélère pendant une capture ou un défi
+}
+function notify(prev, st) {
+  if (!st.me || !prev.me || prev.me.team !== st.me.team) return;
+  const T = st.me.team;
+  for (const id in st.zones) {
+    const a = prev.zones[id] && prev.zones[id].o, b = st.zones[id].o, z = Z[id];
+    if (a !== b && b === T) toast(`${z.name} est à vous !`, 'good');
+    else if (a !== b && a === T) { toast(`Vous avez perdu ${z.name}`, 'bad'); buzz(); }
+    const d = st.zones[id].d;
+    if (d && !(prev.zones[id] && prev.zones[id].d) && d.def === T && d.att !== T) { toast(`Alerte : ${z.name} attaquée par ${tLow(d.att)} !`, 'bad'); buzz(); }
+  }
+}
+const buzz = () => { try { navigator.vibrate && navigator.vibrate([180, 90, 180]); } catch {} };
+function render() { renderHead(); renderScores(); renderMap(); renderPane(); renderAlert(); renderGps(); renderLive(); }
+function renderHead() {
+  $('#gname').textContent = state.game.name && state.game.name !== 'Lugdunum' ? state.game.name : 'La conquête de Lyon';
+  tickHead();
+}
+function tickHead() {
+  const g = state.game, el = $('#gstat');
+  el.textContent = g.status === 'ended' ? 'Partie terminée' : g.status === 'waiting' ? 'Bientôt' : g.endsAt ? 'Fin ' + fmtLeft(g.endsAt - now()) : 'En cours';
+}
+function renderLive() {
+  const el = $('#live');
+  if (!db) return;
+  const ok = TRIAL || db.connected;
+  el.classList.toggle('err', !ok); el.classList.toggle('trial', TRIAL);
+  $('#liveTxt').textContent = TRIAL ? 'Mode essai' : ok ? 'Direct' : 'Hors ligne';
+}
+const sortedTeams = () => [...state.teams].sort((a, b) => b.score - a.score || b.zones - a.zones);
+let lastScores = '';
+function renderScores() {
+  const h = sortedTeams().map(t => `<button type="button" class="chip${t.id === myTeam() ? ' me' : ''}" style="--c:${t.color}"><i></i><b>${esc(t.name)}</b><span>${t.zones} z · ${t.score} pts</span></button>`).join('');
+  if (h !== lastScores) { $('#scores').innerHTML = h; lastScores = h; }
+}
+function zoneStyle(id) {
+  const zs = state.zones[id], own = zs.o && teamById(zs.o);
+  const s = { stroke: own ? own.color : '#7d838c', weight: own ? 2 : 1, opacity: own ? .95 : .6, fill: own ? own.color : '#8a8f98', fillOpacity: own ? .32 : .05, dash: null, defi: false, hot: false };
+  if (zs.c) { const c = tCol(zs.c.t); Object.assign(s, { stroke: c, weight: 2.5, opacity: 1, dash: '6 6', fill: c, fillOpacity: .1 + .25 * Math.min(1, zs.c.p / zs.c.n), hot: true }); }
+  if (zs.d) Object.assign(s, { stroke: matchMedia('(prefers-color-scheme: dark)').matches ? '#ffffff' : '#15171c', weight: 3.5, opacity: 1, defi: true, hot: true });
+  if (zs.sh && !zs.d) Object.assign(s, { weight: 3.5, opacity: 1 });
+  if (id === here() || id === selected) s.weight += 2;
+  return s;
+}
+function renderMap() {
+  for (const z of ZONES) map.style(z.id, zoneStyle(z.id));
+  map.me(pos, tCol(myTeam()));
+  map.mates(state.players.map(x => ({ ...x, color: tCol(x.team) })));
+  const bl = [];
+  for (const e of (state.me && state.me.epreuves) || []) e.balises.forEach((b, i) => bl.push({ ...b, n: i + 1, color: tCol(myTeam()) }));
+  map.balises(bl);
+}
+function renderAlert() {
+  const el = $('#alert'), h = here();
+  const away = ((state.me && state.me.epreuves) || []).filter(e => e.zone !== h);
+  if (!away.length) { el.hidden = true; return; }
+  const e = away[0], d = state.zones[e.zone].d;
+  el.hidden = false; el.dataset.zone = e.zone;
+  el.innerHTML = `${esc(Z[e.zone].name)} : ${d && d.def === myTeam() ? 'attaquée' : 'défi en cours'} · <b data-until="${e.end}"></b>${away.length > 1 ? ` · +${away.length - 1} autre${away.length > 2 ? 's' : ''}` : ''}`;
+  tickTimers();
+}
+const pips = n => `<span class="pips" aria-label="Niveau ${n} sur 5">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
+const ownChip = id => id ? `<span class="own" style="--c:${tCol(id)}"><i></i>${esc(tName(id))}</span>` : '<span class="own">Neutre</span>';
+
+function renderPane() {
+  const html = tab === 'zone' ? paneZone() : tab === 'rank' ? paneRank() : tab === 'log' ? paneLog() : paneInfo();
+  if (html !== lastPane) { $('#pane').innerHTML = html; lastPane = html; }
+  tickTimers();
+}
+function paneZone() {
+  const h0 = here(), zid = selected || h0;
+  if (!zid) {
+    if (!me) return `<p class="empty">Tu regardes la partie en spectateur. Touche une zone pour voir qui la tient.</p><button class="act" type="button" data-act="join">Rejoindre une équipe</button>`;
+    if (!pos) return `<h2>Où es-tu ?</h2><p class="empty">Autorise la localisation pour voir ta zone. Garde cette page ouverte, écran allumé, pendant toute la partie.</p>${state.game.demo ? '<div class="note">Mode démo activé : touche la carte pour simuler ta position.</div>' : ''}`;
+    return `<h2>Hors zone</h2><p class="empty">Tu es en dehors des ${ZONES.length} zones de jeu. Rapproche-toi du centre de Lyon.</p>`;
+  }
+  const z = Z[zid], zs = state.zones[zid], T = myTeam(), isHere = zid === h0, L = LEVELS[z.level], ep = myEp(zid);
+  let h = `<div class="zhead"><div><h2>${esc(z.name)}</h2><div class="meta">${pips(z.level)} Niveau ${z.level} · ${z.level * RULES.pointsPerMinute} pt/min</div></div>${ownChip(zs.o)}</div>`;
+  if (!isHere) h += `<div class="note">${h0 ? `Tu es à ${esc(Z[h0].name)}.` : 'Tu n’es pas dans cette zone.'} Pour agir ici, il faut y être.${h0 || pos ? ' <button class="link" type="button" data-act="back">Revenir à ma zone</button>' : ''}</div>`;
+  if (zs.d) {
+    const rows = Object.entries(zs.d.teams).map(([tid, p]) => {
+      const role = tid === zs.d.def ? '<span class="tag">défend</span>' : tid === zs.d.att ? '<span class="tag">attaque</span>' : '';
+      return `<div class="trow" style="--c:${tCol(tid)}"><div class="tn"><i></i>${esc(tName(tid))} ${role}<em>balises ${p.b}/${p.bn} · questions ${p.q}/${p.qn}</em></div><div class="bar"><i style="width:${Math.round((p.b + p.q) / (p.bn + p.qn) * 100)}%"></i></div></div>`;
+    }).join('');
+    h += `<div class="defi"><div class="dt"><span>Défi de niveau ${z.level}</span><b data-until="${zs.d.end}"></b></div>${rows}<p class="empty" style="margin:10px 0 0;font-size:13px">La première équipe qui termine son épreuve gagne la zone.</p></div>`;
+  } else if (zs.c) {
+    const pct = Math.min(100, Math.round(zs.c.p / zs.c.n * 100)), left = fmtSec(Math.max(0, zs.c.n - zs.c.p));
+    h += `<div class="cap" style="--c:${tCol(zs.c.t)}"><p>Capture en cours : <b>${esc(tName(zs.c.t))}</b> · ${pct} %</p><div class="bar"><i style="width:${pct}%"></i></div>
+      <p class="empty" style="margin-top:6px;font-size:14px">${zs.c.t === T ? `Restez dans la zone : encore ${left} de présence cumulée. Chaque coéquipier sur place accélère.` : `Encore ${left} de présence pour eux.`}</p></div>`;
+  }
+  if (zs.sh && !zs.d) h += `<div class="note">Zone protégée encore <b data-until="${zs.sh}"></b> : personne ne peut l’attaquer.</div>`;
+  if (!me) return h + '<button class="act" type="button" data-act="join">Rejoindre une équipe</button>';
+  if (!running()) return h + `<div class="note">${state.game.status === 'ended' ? 'La partie est terminée.' : 'La partie n’a pas encore commencé.'}</div>`;
+  if (ep) h += paneEpreuve(z, ep, isHere);
+  else if (isHere) {
+    const desc = `${L.balises} balise${L.balises > 1 ? 's' : ''} + ${L.quiz} question${L.quiz > 1 ? 's' : ''} · ${RULES.defiMinutes} min max`;
+    if (zs.d) h += `<button class="act" type="button" data-act="claim">Entrer dans le défi<small>${desc}</small></button>`;
+    else if (zs.o === T) h += `<div class="note">Zone tenue par ton équipe : elle vous rapporte ${z.level * RULES.pointsPerMinute} pt par minute. Restez attentifs aux attaques.</div>`;
+    else if (zs.sh) h += '<button class="act" type="button" disabled>Zone protégée<small>Reviens quand le compte à rebours est fini</small></button>';
+    else if (zs.c && zs.c.t === T) h += '';
+    else if (zs.c) h += `<button class="act" type="button" data-act="claim">Contester : défi niveau ${z.level}<small>${desc}</small></button>`;
+    else if (zs.o) h += `<button class="act" type="button" data-act="claim">Attaquer : défi niveau ${z.level}<small>${desc}</small></button>`;
+    else h += `<button class="act" type="button" data-act="claim">Capturer la zone<small>Reste ${fmtSec(captureSec(z.level))} sur place · plus vous êtes, plus ça va vite</small></button>`;
+  }
+  const others = state.me.epreuves.filter(e => e.zone !== zid);
+  if (others.length) h += `<h3>Défis de ton équipe ailleurs</h3><ul class="live-list">${others.map(e => `<li><button type="button" data-zone="${e.zone}"><b>${esc(Z[e.zone].name)}</b><span data-until="${e.end}"></span></button></li>`).join('')}</ul>`;
+  return h;
+}
+function paneEpreuve(z, ep, isHere) {
+  const t = now();
+  let h = `<div class="ep" style="--c:${tCol(myTeam())}"><h3>Votre épreuve</h3><ol>`;
+  ep.balises.forEach((b, i) => {
+    h += `<li class="${b.done ? 'done' : ''}"><span class="dia"><span>${i + 1}</span></span>`;
+    h += b.done ? `<span>Balise validée${b.by ? ' par ' + esc(b.by) : ''}</span>`
+      : `<span>Balise ${i + 1} : <span class="d" data-dist="${b.lat},${b.lon}">—</span></span>${ep.rerollsLeft > 0 ? `<button class="link" type="button" data-reroll="${i}" data-z="${z.id}">Inaccessible ? Changer</button>` : ''}`;
+    h += '</li>';
+  });
+  h += `</ol><p class="empty" style="font-size:13px;margin:6px 0 0">Approche-toi à moins de ${RULES.baliseRadius} m d’une balise (losange sur la carte) : elle se valide toute seule.</p>`;
+  h += `<h3>Questions sur Lyon : ${ep.correct}/${ep.need}</h3>`;
+  if (ep.correct >= ep.need) h += `<div class="note">Questions terminées.${ep.balises.every(b => b.done) ? '' : ' Il reste des balises à atteindre.'}</div>`;
+  else if (ep.lock && ep.lock > t) h += `<div class="note warn">Questions bloquées encore <b data-until="${ep.lock}"></b>.</div>`;
+  else if (!isHere) h += '<div class="note">Rends-toi dans la zone pour répondre.</div>';
+  else if (ep.q) h += `<div class="quiz"><p>${esc(ep.q.text)}</p><div class="choices">${ep.q.choices.map((c, i) => `<button type="button" data-k="${esc(ep.q.k)}" data-i="${i}">${esc(c)}</button>`).join('')}</div></div>`;
+  return h + '</div>';
+}
+function paneRank() {
+  const total = ZONES.length;
+  let h = `<ol class="rank">${sortedTeams().map((tm, i) => `<li style="--c:${tm.color}"><span class="pos">${i + 1}</span>
+    <span class="nm"><i></i>${esc(tm.name)}${tm.id === myTeam() ? ' <span class="tag">toi</span>' : ''}</span><span class="pt">${tm.score}</span>
+    <span class="sub">${tm.zones} zone${tm.zones > 1 ? 's' : ''} sur ${total} · ${tm.players} joueur${tm.players > 1 ? 's' : ''} actif${tm.players > 1 ? 's' : ''}</span>
+    <div class="bar"><i style="width:${(tm.zones / total * 100).toFixed(1)}%"></i></div></li>`).join('')}</ol>`;
+  const hot = ZONES.filter(z => state.zones[z.id].d || state.zones[z.id].c);
+  h += '<h3>Ce qui se joue en ce moment</h3>';
+  h += !hot.length ? '<p class="empty">Aucune capture ni défi en cours.</p>' : `<ul class="live-list">${hot.map(z => {
+    const zs = state.zones[z.id], ids = zs.d ? Object.keys(zs.d.teams) : [zs.c.t];
+    const info = zs.d ? `défi · <span data-until="${zs.d.end}"></span>` : `capture ${Math.min(100, Math.round(zs.c.p / zs.c.n * 100))} %`;
+    return `<li><button type="button" data-zone="${z.id}"><span class="dots">${ids.map(id => `<i style="--c:${tCol(id)}"></i>`).join('')}</span><b>${esc(z.name)}</b><span>${info}</span></button></li>`;
+  }).join('')}</ul>`;
+  return h + `<p class="empty" style="font-size:13px;margin-top:14px">Chaque zone tenue rapporte son niveau × ${RULES.pointsPerMinute} pt par minute, plus ${RULES.captureBonus} × niveau à la prise.</p>`;
+}
+function paneLog() {
+  const ev = [...state.events].reverse();
+  if (!ev.length) return '<p class="empty">Rien pour l’instant. Les captures et les défis s’afficheront ici.</p>';
+  return `<ul class="log">${ev.map(e => `<li><time>${hhmm(e.t)}</time><i style="--c:${e.team ? tCol(e.team) : 'var(--mut)'}"></i><span>${esc(e.text)}</span></li>`).join('')}</ul>`;
+}
+function paneInfo() {
+  const r = RULES, m = state.me;
+  let h = '';
+  if (TRIAL) h += '<div class="note warn" style="margin-top:0">Mode essai : Firebase n’est pas configuré, la partie n’est partagée qu’entre les onglets de ce navigateur. Remplis la configuration en haut du fichier index.html pour jouer à plusieurs.</div>';
+  if (m) h += `<div class="zhead" style="margin-top:12px"><div><h2>${esc(m.name)}</h2><div class="meta">Équipe ${ownChip(m.team)}</div></div></div>`;
+  h += `<div class="menu">
+    ${m ? `<button type="button" data-act="wake">${wake ? 'Écran maintenu allumé ✓' : 'Garder l’écran allumé pendant la partie'}</button>` : ''}
+    ${m && state.game.demo && pos && pos.demo ? '<button type="button" data-act="gpsback">Revenir au vrai GPS</button>' : ''}
+    ${m ? '<button type="button" data-act="leave">Changer d’équipe ou de pseudo</button>' : '<button type="button" data-act="join">Rejoindre une équipe</button>'}
+    <button type="button" data-act="admin">Espace arbitre</button></div>`;
+  h += `<h3>Comment on joue</h3><ol class="rules">
+    <li><b>Chaque zone a un niveau de 1 à 5.</b> Plus il est haut, plus elle rapporte et plus elle est dure à prendre.</li>
+    <li><b>Zone neutre :</b> appuie sur « Capturer » et reste dans la zone. Il faut cumuler ${r.captureBase} s + ${r.capturePerLevel} s par niveau de présence. Chaque coéquipier sur place fait avancer le compteur.</li>
+    <li><b>Zone adverse, ou deux équipes sur la même zone :</b> ça déclenche un défi. Chaque équipe reçoit une épreuve (balises GPS à rejoindre + questions sur Lyon). La première qui termine gagne la zone. L’équipe qui tient la zone peut la défendre en finissant avant.</li>
+    <li><b>Protection :</b> une zone prise est intouchable ${r.shieldCaptureMin} min, une zone défendue ${r.shieldDefenseMin} min. Un défi dure ${r.defiMinutes} min au plus ; sans vainqueur, la zone ne change pas de main.</li>
+    <li><b>Mauvaise réponse :</b> questions bloquées ${r.wrongLockSec} s. Une balise inaccessible peut être changée ${r.maxRerolls} fois par défi (questions bloquées 1 min).</li>
+    <li><b>Garde la page ouverte</b>, écran allumé : un téléphone verrouillé ne transmet plus sa position.</li></ol>
+    <table><thead><tr><th>Niveau</th><th class="n">Capture</th><th>Défi</th><th class="n">Pts/min</th></tr></thead><tbody>
+    ${[1, 2, 3, 4, 5].map(l => `<tr><td>${pips(l)}</td><td class="n">${fmtSec(captureSec(l))}</td><td>${LEVELS[l].balises} bal. + ${LEVELS[l].quiz} q.</td><td class="n">${l * r.pointsPerMinute}</td></tr>`).join('')}
+    </tbody></table>
+    <p class="empty" style="font-size:13px">La carte et les scores se mettent à jour en direct. Chaque joueur partage sa position toutes les ${state.game.refresh} s (toutes les 5 s pendant une capture ou un défi).</p>`;
+  return h;
+}
+function tickTimers() {
+  const t = now();
+  document.querySelectorAll('[data-until]').forEach(el => { el.textContent = fmtLeft(Number(el.dataset.until) - t); });
+  if (pos) document.querySelectorAll('[data-dist]').forEach(el => {
+    const [lat, lon] = el.dataset.dist.split(',').map(Number), v = vec(pos, { lat, lon });
+    el.innerHTML = `${fmtDist(v.d)} <span class="arr" style="transform:rotate(${Math.round(v.deg)}deg)">↑</span> ${CARD[Math.round(v.deg / 45) % 8]}`;
+  });
+}
+let ticks = 0;
+setInterval(() => {
+  if (!state) return;
+  tickTimers(); tickHead();
+  if (++ticks % 5 === 0) refresh();          // scores qui montent, défis qui expirent
+  if (ticks % 10 === 0) janitor();
+}, 1000);
+
+// ---------- Interactions ----------
+let toastT = 0;
+function toast(msg, kind = '') {
+  const el = $('#toast');
+  el.textContent = msg; el.className = 'toast on ' + kind;
+  clearTimeout(toastT); toastT = setTimeout(() => { el.className = 'toast ' + kind; }, 3200);
+}
+async function act(fn) { try { await fn(); } catch (e) { toast(e.message || 'Erreur', 'bad'); console.warn(e); } }
+function setTab(name) {
+  tab = name;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  $('#sheet').classList.remove('mini');
+  lastPane = ''; renderPane(); $('#pane').scrollTop = 0;
+}
+function selectZone(id) { selected = id && id !== here() ? id : null; setTab('zone'); renderMap(); }
+document.querySelector('.tabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-tab]'); if (!b || !state) return;
+  if (b.dataset.tab === tab) $('#sheet').classList.toggle('mini'); else setTab(b.dataset.tab);
+});
+$('#scores').addEventListener('click', () => state && setTab('rank'));
+$('#recenter').addEventListener('click', () => {
+  if (pos) { selected = null; map.center(pos.lat, pos.lon); setTab('zone'); renderMap(); } else toast('Position inconnue pour l’instant');
+});
+$('#alert').addEventListener('click', e => { const id = e.currentTarget.dataset.zone; selectZone(id); map.fitZone(id); });
+$('#pane').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.zone) { selectZone(b.dataset.zone); map.fitZone(b.dataset.zone); return; }
+  if (b.dataset.k) {
+    const k = b.dataset.k, i = Number(b.dataset.i);
+    b.parentElement.querySelectorAll('button').forEach(x => { x.disabled = true; });
+    return act(async () => {
+      const r = await answer(k, i);
+      toast(r.good ? 'Bonne réponse !' : `Raté : c’était « ${r.correct} »`, r.good ? 'good' : 'bad');
+    }).finally(() => { lastPane = ''; refresh(); });
+  }
+  if (b.dataset.reroll) return act(async () => { await reroll(b.dataset.z, Number(b.dataset.reroll)); toast('Nouvelle balise placée'); });
+  switch (b.dataset.act) {
+    case 'claim':
+      b.disabled = true;
+      return act(async () => { await claim(); toast('C’est parti !', 'good'); }).finally(() => { b.disabled = false; loop(); });
+    case 'back': selected = null; if (pos) map.center(pos.lat, pos.lon); lastPane = ''; refresh(); return;
+    case 'join': showJoin(); return;
+    case 'leave': return act(async () => { const id = me.id; logout(); await db.set(`players/${id}`, null); });
+    case 'admin': openAdmin(); return;
+    case 'wake': return toggleWake();
+    case 'gpsback': pos = null; lastPing = null; toast('Retour au GPS'); renderGps(); refresh(); return;
+  }
+});
+async function toggleWake() {
+  wantWake = !wake;
+  try {
+    if (wake) { await wake.release(); wake = null; }
+    else if ('wakeLock' in navigator) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; lastPane = ''; refresh(); }); }
+    else toast('Ton navigateur ne sait pas garder l’écran allumé', 'bad');
+  } catch { toast('Impossible de garder l’écran allumé', 'bad'); }
+  lastPane = ''; refresh();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  loop();
+  if (wantWake && !wake && 'wakeLock' in navigator) navigator.wakeLock.request('screen').then(w => { wake = w; }).catch(() => {});
+});
+function onMapTap(lat, lon) {
+  if (!me || !state || !state.game.demo) return;
+  pos = { lat, lon, acc: 5, t: Date.now(), demo: true };
+  selected = null; lastZone = undefined;
+  onMove();
+}
+
+// ---------- Rejoindre / quitter ----------
+function showJoin() {
+  const teams = state ? state.teams : [];
+  $('#jTeams').innerHTML = teams.map(t => `<label style="--c:${t.color}"><input type="radio" name="team" value="${esc(t.id)}"><i></i><span>${esc(t.name)}<small>${t.zones} zone${t.zones > 1 ? 's' : ''} · ${t.players} joueur${t.players > 1 ? 's' : ''}</small></span></label>`).join('');
+  $('#jCodeWrap').hidden = !(state && state.game.needCode);
+  $('#jTrial').hidden = !TRIAL;
+  if (state && state.game.name !== 'Lugdunum') $('#jLede').textContent = state.game.name;
+  $('#jErr').textContent = '';
+  $('#join').hidden = false;
+}
+$('#joinForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('#jName').value.replace(/\s+/g, ' ').trim().slice(0, 20), team = new FormData(e.currentTarget).get('team');
+  const code = (S.settings && S.settings.joinCode) || '';
+  if (name.length < 2) return void ($('#jErr').textContent = 'Choisis un pseudo (2 caractères minimum).');
+  if (!team) return void ($('#jErr').textContent = 'Choisis ton équipe.');
+  if (code && $('#jCode').value.trim().toLowerCase() !== code.toLowerCase()) return void ($('#jErr').textContent = 'Code de partie incorrect.');
+  $('#jGo').disabled = true;
+  try {
+    const id = rid(10), t = now();
+    await db.set(`players/${id}`, { name, team, joinedAt: t, at: 0, uid: db.uid || '' });
+    me = { id, name, team }; meSeen = false; LS.set(ME_KEY, JSON.stringify(me));
+    spectator = false; LS.set('lug.spectate' + (SLOT ? '.' + SLOT : ''), null);
+    await db.push('events', EV('join', `${name} rejoint ${low(team)}`, team, null, t));
+    $('#join').hidden = true;
+    startGPS(); refresh(); loop();
+    toast(`Bienvenue chez ${low(team)} !`, 'good');
+  } catch (err) { $('#jErr').textContent = err.message || 'Erreur'; }
+  finally { $('#jGo').disabled = false; }
+});
+$('#spectate').addEventListener('click', () => { spectator = true; LS.set('lug.spectate' + (SLOT ? '.' + SLOT : ''), '1'); $('#join').hidden = true; refresh(); });
+function logout(msg) {
+  me = null; meSeen = false; LS.set(ME_KEY, null);
+  if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+  pos = null; lastPing = null;
+  if (msg) toast(msg, 'bad');
+  refresh(); showJoin();
+}
+
+// ---------- Espace arbitre ----------
+let adminOk = false, confirmReset = false;
+async function hashPw(pw) {
+  const data = new TextEncoder().encode(GAME_ID + ':' + pw);
+  if (crypto.subtle) { const h = await crypto.subtle.digest('SHA-256', data); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+  let h = 2166136261; for (const b of data) { h ^= b; h = Math.imul(h, 16777619) >>> 0; } return 'f' + h.toString(16);
+}
+function openAdmin() {
+  $('#admin').hidden = false;
+  try { adminOk = adminOk || sessionStorage.getItem('lug.arbitre.' + GAME_ID) === ((S.settings && S.settings.adminHash) || 'x'); } catch {}
+  if (adminOk) renderAdmin(); else renderAdminLogin();
+}
+function closeAdmin() { $('#admin').hidden = true; if (location.hash === '#admin') history.replaceState(null, '', location.pathname + location.search); }
+function renderAdminLogin(err = '') {
+  const first = !(S.settings && S.settings.adminHash);
+  $('#admBox').innerHTML = `<h2>Espace arbitre</h2><form id="admLogin" class="jbox" style="max-width:none">
+    ${first ? '<p>Première visite : choisis le mot de passe de l’arbitre. Garde-le pour toi, il protège les réglages de la partie.</p>' : ''}
+    <label>Mot de passe<input type="password" id="admPw" autocomplete="${first ? 'new-password' : 'current-password'}"></label>
+    ${first ? '<label>Confirme le mot de passe<input type="password" id="admPw2" autocomplete="new-password"></label>' : ''}
+    <button class="big" type="submit">${first ? 'Créer le mot de passe' : 'Entrer'}</button><p class="err">${esc(err)}</p></form>
+    <button class="ghost" type="button" data-a="close">Fermer</button>`;
+  $('#admLogin').addEventListener('submit', async e => {
+    e.preventDefault();
+    const pw = $('#admPw').value;
+    if (first) {
+      if (pw.length < 4) return renderAdminLogin('4 caractères minimum.');
+      if (pw !== $('#admPw2').value) return renderAdminLogin('Les deux mots de passe ne correspondent pas.');
+      const h = await hashPw(pw);
+      await db.update('settings', { adminHash: h });
+      S.settings = { ...(S.settings || {}), adminHash: h };
+      try { sessionStorage.setItem('lug.arbitre.' + GAME_ID, h); } catch {}
+      adminOk = true; renderAdmin();
+    } else {
+      const h = await hashPw(pw);
+      if (h !== S.settings.adminHash) return renderAdminLogin('Mot de passe incorrect.');
+      try { sessionStorage.setItem('lug.arbitre.' + GAME_ID, h); } catch {}
+      adminOk = true; renderAdmin();
+    }
+  });
+}
+function renderAdmin() {
+  const s = S.settings || {}, g = S.game || {}, st = status(), teams = teamList();
+  const players = Object.entries(S.players || {}).map(([id, p]) => ({ id, ...p }));
+  const stTxt = st === 'running' ? (g.endsAt ? `En cours, fin à ${hhmm(g.endsAt)}` : 'En cours, sans fin prévue') : st === 'ended' ? 'Terminée' : 'Pas commencée';
+  $('#admBox').innerHTML = `<div class="row"><h2>Espace arbitre</h2><button class="sm" type="button" data-a="close" style="flex:none">Fermer</button></div>
+  <section><h3>Partie · ${esc(stTxt)}</h3>
+    <label>Durée en minutes (0 = sans fin)<input type="number" id="aDur" min="0" max="10080" value="${g.endsAt && g.startedAt ? Math.round((g.endsAt - g.startedAt) / 60000) : 120}"></label>
+    <div class="row"><button class="sm w" type="button" data-a="start">${confirmReset ? 'Confirmer : tout remettre à zéro' : 'Nouvelle partie'}</button><button class="sm" type="button" data-a="stop">Terminer maintenant</button></div>
+    <p style="font-size:13px;opacity:.85">Nouvelle partie : toutes les zones redeviennent neutres, les scores et le journal repartent de zéro. Les joueurs restent inscrits.</p></section>
+  <section><h3>Réglages</h3>
+    <label>Nom de la partie<input type="text" id="aName" maxlength="40" value="${esc(s.gameName || 'Lugdunum')}"></label>
+    <label>Partage des positions<select id="aRef">${[15, 30, 45, 60].map(v => `<option value="${v}"${v === (s.refresh || 30) ? ' selected' : ''}>toutes les ${v} s</option>`).join('')}</select></label>
+    <label>Code pour rejoindre (vide = libre)<input type="text" id="aCode" maxlength="20" value="${esc(s.joinCode || '')}"></label>
+    <label class="chk"><input type="checkbox" id="aDemo"${s.demo ? ' checked' : ''}> Mode démo : se déplacer en touchant la carte (pour tester sans marcher)</label>
+    <label class="chk"><input type="checkbox" id="aAll"${s.showAll ? ' checked' : ''}> Montrer la position de toutes les équipes (sinon seulement ses coéquipiers)</label>
+    <button class="sm w" type="button" data-a="settings">Enregistrer les réglages</button></section>
+  <section><h3>Équipes</h3><div id="aTeams" style="display:grid;gap:8px">${teams.map(teamRow).join('')}</div>
+    <div class="row"><button class="sm" type="button" data-a="addteam">Ajouter une équipe</button><button class="sm w" type="button" data-a="teams">Enregistrer les équipes</button></div>
+    <p style="font-size:13px;opacity:.85">Retirer une équipe retire aussi ses joueurs et rend ses zones neutres.</p></section>
+  <section><h3>Corriger une zone</h3><div class="row"><select id="aZone">${ZONES.map(z => `<option value="${z.id}">${esc(z.name)}</option>`).join('')}</select>
+    <select id="aOwner"><option value="">Neutre</option>${teams.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select><button class="sm w" type="button" data-a="setzone">Appliquer</button></div></section>
+  <section><h3>Joueurs (${players.length})</h3><div class="pl">${players.length ? players.map(p => {
+    const tm = teams.find(x => x.id === p.team);
+    const seen = p.at ? `vu à ${hhmm(p.at)}${p.zone && Z[p.zone] ? ' · ' + esc(Z[p.zone].name) : ''}${p.demo ? ' · démo' : ''}` : 'jamais localisé';
+    return `<div style="--c:${tm ? tm.color : '#888'}"><i></i><span><b>${esc(p.name)}</b> · ${seen}</span><button class="sm" type="button" data-kick="${esc(p.id)}">Retirer</button></div>`;
+  }).join('') : '<p>Personne pour l’instant.</p>'}</div></section>`;
+}
+const teamRow = t => `<div class="row" data-tid="${esc(t.id || '')}"><input type="text" maxlength="24" value="${esc(t.name)}" aria-label="Nom de l’équipe"><input type="color" value="${col(t.color)}" aria-label="Couleur"><button class="sm" type="button" data-a="rmteam">Retirer</button></div>`;
+async function adminDo(fn) { try { await fn(); toast('Enregistré', 'good'); } catch (e) { toast(e.message || 'Erreur', 'bad'); } setTimeout(() => { if (!$('#admin').hidden && adminOk) renderAdmin(); }, 300); }
+$('#admBox').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const t = now();
+  if (b.dataset.kick) return adminDo(() => db.set(`players/${b.dataset.kick}`, null));
+  switch (b.dataset.a) {
+    case 'close': return closeAdmin();
+    case 'start': {
+      if (!confirmReset) { confirmReset = true; renderAdmin(); setTimeout(() => { confirmReset = false; if (!$('#admin').hidden && adminOk) renderAdmin(); }, 5000); return; }
+      confirmReset = false;
+      const d = Math.max(0, Math.min(10080, Number($('#aDur').value) || 0));
+      return adminDo(async () => {
+        await db.update('', { zones: null, events: null, game: { startedAt: t, endsAt: d ? t + d * 60000 : 0, endAnnounced: false } });
+        const hTxt = [d >= 60 ? Math.floor(d / 60) + ' h' : '', d % 60 ? (d % 60) + ' min' : ''].filter(Boolean).join(' ');
+        await db.push('events', EV('debut', d ? `La partie commence ! Durée : ${hTxt}` : 'La partie commence !', null, null, t));
+      });
+    }
+    case 'stop': return adminDo(() => db.update('game', { endsAt: t }));
+    case 'settings': return adminDo(() => db.update('settings', { gameName: $('#aName').value.trim().slice(0, 40) || 'Lugdunum', refresh: Number($('#aRef').value), joinCode: $('#aCode').value.trim().slice(0, 20), demo: $('#aDemo').checked, showAll: $('#aAll').checked }));
+    case 'addteam': $('#aTeams').insertAdjacentHTML('beforeend', teamRow({ name: 'Nouvelle équipe', color: '#0EA5A4' })); return;
+    case 'rmteam': b.closest('.row').remove(); return;
+    case 'teams': return adminDo(async () => {
+      const rows = [...document.querySelectorAll('#aTeams [data-tid]')];
+      if (rows.length < 2 || rows.length > 8) throw new Error('Il faut entre 2 et 8 équipes.');
+      const next = {};
+      rows.forEach((r, i) => {
+        const name = r.querySelector('input[type=text]').value.trim().slice(0, 24);
+        if (!name) throw new Error('Chaque équipe a besoin d’un nom.');
+        next[r.dataset.tid || 't' + rid(5)] = { name, color: col(r.querySelector('input[type=color]').value), order: i };
+      });
+      const up = { teams: next };
+      for (const [pid, p] of Object.entries(S.players || {})) if (!next[p.team]) up['players/' + pid] = null;
+      for (const z of ZONES) {
+        const zs = S.zones && S.zones[z.id];
+        if (zs && ((zs.o && !next[zs.o]) || (zs.c && !next[zs.c.t]) || (zs.d && Object.keys(zs.d.teams || {}).some(id => !next[id])))) up['zones/' + z.id] = null;
+      }
+      await db.update('', up);
+    });
+    case 'setzone': {
+      const zid = $('#aZone').value, owner = $('#aOwner').value || null, z = Z[zid];
+      return adminDo(() => zoneTx(zid, (zs, ev) => {
+        if (zs.o && zs.since) zs.acc[zs.o] = (zs.acc[zs.o] || 0) + z.level * RULES.pointsPerMinute * Math.max(0, clampEnd(t) - zs.since) / 60000;
+        Object.assign(zs, { o: owner, since: owner ? t : null, c: null, d: null, sh: 0 });
+        ev.push(EV('admin', owner ? `L’arbitre attribue ${z.name} ${aux(owner)}` : `L’arbitre remet ${z.name} à neutre`, owner, zid, t));
+        return zs;
+      }));
+    }
+  }
+});
+window.addEventListener('hashchange', () => { if (location.hash === '#admin' && db) openAdmin(); });
+
+// ---------- Erreurs de configuration ----------
+function fatal(kind, e) {
+  console.error(e);
+  const code = (e && (e.code || e.message)) || String(e);
+  let why = 'Une erreur inattendue empêche le jeu de démarrer.';
+  if (/operation-not-allowed|admin-restricted-operation/.test(code)) why = 'La connexion anonyme n’est pas activée dans Firebase.';
+  else if (/configuration-not-found/.test(code)) why = 'Firebase Authentication n’est pas encore activé sur ce projet.';
+  else if (/api-key/.test(code)) why = 'La clé apiKey collée dans index.html n’est pas valide.';
+  else if (/Database URL|databaseURL|FIREBASE FATAL/i.test(code)) why = 'L’adresse databaseURL manque ou est fausse dans la configuration.';
+  else if (/permission_denied|permission denied/i.test(code)) why = 'Les règles de la base refusent l’accès.';
+  else if (/Failed to fetch|import|network/i.test(code)) why = 'Impossible de charger Firebase : vérifie la connexion internet.';
+  $('#fatalBox').innerHTML = `<h2>Le jeu n’a pas pu démarrer</h2><section><p><b>${esc(why)}</b></p><p style="font-size:13px;opacity:.8">Détail : <code>${esc(code)}</code></p></section>
+  <section><h3>À vérifier dans la console Firebase</h3><ol>
+    <li>Dans <b>Authentication</b> → Méthodes de connexion : <b>Anonyme</b> est activé.</li>
+    <li>Dans <b>Realtime Database</b> : la base est créée, et l’onglet Règles contient <code>{"rules":{"lugdunum":{".read":"auth != null",".write":"auth != null"}}}</code></li>
+    <li>Dans index.html, la configuration contient bien <code>databaseURL</code> (adresse qui se termine par <code>firebasedatabase.app</code> ou <code>firebaseio.com</code>).</li>
+  </ol></section><button class="big" type="button" onclick="location.reload()">Réessayer</button>`;
+  $('#fatal').hidden = false;
+}
+
+// ---------- Démarrage ----------
+(async function init() {
+  try {
+    db = TRIAL ? localDB() : await firebaseDB(CONF.firebase);
+  } catch (e) { fatal('init', e); return; }
+  map = window.L ? leafletView($('#map')) : svgView($('#map'));
+  map.onTap(onMapTap);
+  map.onZone(id => { if (!(me && state && state.game.demo)) selectZone(id); });
+  new ResizeObserver(() => map.resize()).observe($('#map'));
+  // Première ouverture : on crée les équipes, la partie et les réglages par défaut
+  try {
+    const t = now();
+    await db.tx('teams', cur => cur ? undefined : Object.fromEntries(DEFAULT_TEAMS.map((tm, i) => [tm.id, { name: tm.name, color: tm.color, order: i }])));
+    await db.tx('settings', cur => cur ? undefined : { gameName: 'Lugdunum', refresh: 30, demo: false, showAll: false, joinCode: '' });
+    await db.tx('game', cur => cur ? undefined : { startedAt: t, endsAt: 0, endAnnounced: false });
+  } catch (e) { fatal('init', e); return; }
+  const watchKey = (k, last) => db.watch(k, v => {
+    S[k] = v; loaded.add(k);
+    if (k === 'players' && me) {
+      if (v && v[me.id]) meSeen = true;
+      else if (meSeen) { logout('Tu as été retiré de la partie par l’arbitre'); return; }
+    }
+    if (k === 'teams' && me && v && !v[me.team]) { logout('Ton équipe a été supprimée'); return; }
+    refresh();
+    if (!$('#admin').hidden && adminOk && (k === 'players' || k === 'teams' || k === 'settings')) renderAdmin();
+  }, last);
+  ['settings', 'game', 'teams', 'zones', 'players'].forEach(k => watchKey(k));
+  watchKey('events', 40);
+  // Attente des premières données, puis écran d'accueil
+  const ready = () => ['settings', 'game', 'teams', 'zones', 'players'].every(k => loaded.has(k));
+  for (let i = 0; i < 100 && !ready(); i++) await new Promise(r => setTimeout(r, 100));
+  if (me && S.players && !S.players[me.id]) { me = null; LS.set(ME_KEY, null); }
+  doRefresh();
+  if (me) { meSeen = true; startGPS(); loop(); }
+  else if (!spectator) showJoin();
+  else loop();
+  if (location.hash === '#admin') openAdmin();
+  window.lugdunum = { S, derive, claim, answer, ping, janitor, zoneAt, ZONES, moveTo: onMapTap };
+})();
+}
+</script>
+</body>
+</html>
