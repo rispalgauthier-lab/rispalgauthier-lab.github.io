@@ -1179,7 +1179,7 @@ function leafletView(el) {
   const polys = {};
   for (const z of ZONES) {
     const p = L.polygon(z.poly, { weight: 1, color: '#8a8f98', fillOpacity: .05 }).addTo(m);
-    p.bindTooltip(esc(z.name) + (z.tier >= 3 ? `<span class="zalt">▲ ${z.pts} pts/min</span>` : ''), { permanent: true, direction: 'center', className: 'zlab', interactive: false });    p.on('click', () => zoneCb(z.id));
+    p.bindTooltip(esc(z.name) + (z.tier >= 1 ? `<span class="zalt">▲ ${z.pts} pts/min</span>` : ''), { permanent: true, direction: 'center', className: 'zlab', interactive: false });    p.on('click', () => zoneCb(z.id));
     polys[z.id] = p;
   }
   m.fitBounds(L.latLngBounds(ZONES.flatMap(z => z.poly)), { padding: [8, 8] });
